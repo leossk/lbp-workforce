@@ -17,7 +17,7 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
 
   // เก็บรูปเซลฟี่ / ใบส่งของ / เอกสารแนบใบลา — wrangler deploy สร้าง bucket ให้อัตโนมัติ
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "lbp-photos" }],
+  "r2_buckets": [{ "binding": "PHOTOS" }],
 
   // ทุก 5 นาที: เตือนลืมสแกน 08:05 / 17:30, พักเที่ยงเกิน, ใบเสนอราคาใกล้เกินเวลา,
   // 17:00 ส่ง workload / รายงาน Sales อัตโนมัติ และลบเซลฟี่เก่า (แต่ละงานทำวันละครั้ง)
