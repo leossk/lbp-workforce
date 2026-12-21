@@ -7,7 +7,7 @@
 |---|---|---|
 | หน้าเว็บ + API | Workers (static assets) | `public/` และ `src/index.js` |
 | ฐานข้อมูล | D1 | ตารางทั้งหมดอยู่ใน `migrations/0001_init.sql` |
-| รูปภาพ | R2 (สร้างอัตโนมัติตอน deploy) | เซลฟี่สุ่มตรวจ รูปใบส่งของ เอกสารแนบใบลา |
+| รูปภาพ | R2 (สร้าง bucket `lbp-photos` เองครั้งแรก) | เซลฟี่สุ่มตรวจ รูปใบส่งของ เอกสารแนบใบลา |
 | งานตั้งเวลา | Cron Triggers (ทุก 5 นาที) | เตือนลืมสแกน 08:05 / 17:30, พักเที่ยงเกิน, ใบเสนอราคาใกล้เกินเวลา, 17:00 ส่ง workload / รายงาน Sales และลบเซลฟี่เก่า |
 | แจ้งเตือน | Web Push (ฟรี ไม่จำกัดจำนวน) | ส่งจาก Worker โดยตรง ไม่ต้องใช้ LINE หรือบริการภายนอก |
 
@@ -40,6 +40,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/leossk/lbp-workforce)
 
+0. สร้างที่เก็บรูปก่อน: Cloudflare Dashboard → **R2 Object Storage** (ถ้าระบบขอให้เปิดใช้งาน ให้กดเปิด) → **Create bucket** → ชื่อ `lbp-photos` → **Create bucket**
 1. แตะปุ่ม **Deploy to Cloudflare** ด้านบน แล้วเข้าสู่ระบบ Cloudflare และ GitHub
 2. ที่ช่อง **SETUP_CODE** ตั้งรหัสลับเอง อย่างน้อย 8 ตัวอักษร และจดไว้
 3. กด **Create and deploy** ระบบจะสร้างฐานข้อมูล D1 ที่เก็บรูป R2 ตาราง และงานตั้งเวลาให้อัตโนมัติ รอ 2–3 นาที
@@ -78,7 +79,8 @@ npm run setup
 ```bash
 npm install
 npx wrangler login
-npx wrangler deploy                   # สร้าง D1 + R2 ให้อัตโนมัติ
+npx wrangler r2 bucket create lbp-photos
+npx wrangler deploy                   # สร้าง D1 ให้อัตโนมัติ
 npx wrangler secret put SETUP_CODE    # รหัสลับสำหรับตั้งค่าผู้จัดการคนแรก
 ```
 
