@@ -6,6 +6,25 @@ import {
 } from '@simplewebauthn/server';
 import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
 import { sendPush, generateVapid } from './push.js';
+import m0001 from '../migrations/0001_init.sql';
+import m0002 from '../migrations/0002_push.sql';
+import m0003 from '../migrations/0003_settings.sql';
+
+// สร้าง / อัปเดตตารางอัตโนมัติ (ไม่ต้องรันคำสั่ง migrations เอง) — ทุกคำสั่งเป็น IF NOT EXISTS จึงรันซ้ำได้
+const MIGRATIONS = [m0001, m0002, m0003];
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) schemaReady = (async () => {
+    const v = await env.DB.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first().catch(() => null);
+    if (v && +v.value >= MIGRATIONS.length) return;
+    for (const sql of MIGRATIONS) {
+      const stmts = sql.replace(/--[^\n]*/g, '').split(';').map((x) => x.trim()).filter(Boolean);
+      await env.DB.batch(stmts.map((x) => env.DB.prepare(x)));
+    }
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)").bind(String(MIGRATIONS.length)).run();
+  })().catch((e) => { schemaReady = null; throw e; });
+  return schemaReady;
+}
 
 // ---------- constants & helpers ----------
 const BKK = 7 * 3600e3;               // ประเทศไทย UTC+7 ไม่มี daylight saving
@@ -882,6 +901,7 @@ export default {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
+      await ensureSchema(env);
       if (req.method !== 'GET') {
         const o = req.headers.get('origin');
         if (!o || o !== url.origin) throw new HttpError(403, 'คำขอไม่ได้มาจากหน้าเว็บของระบบ');
@@ -909,5 +929,5 @@ export default {
       return json({ error: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่' }, 500);
     }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(cronTick(env, event.scheduledTime || Date.now())); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(ensureSchema(env).then(() => cronTick(env, event.scheduledTime || Date.now()))); },
 };

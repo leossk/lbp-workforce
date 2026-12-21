@@ -42,7 +42,10 @@
 
 1. แตะปุ่ม **Deploy to Cloudflare** ด้านบน แล้วเข้าสู่ระบบ Cloudflare และ GitHub
 2. ที่ช่อง **SETUP_CODE** ตั้งรหัสลับเอง อย่างน้อย 8 ตัวอักษร และจดไว้
-3. กด **Create and deploy** ระบบจะสร้างฐานข้อมูล D1 ที่เก็บรูป R2 และงานตั้งเวลาให้อัตโนมัติ รอ 2–3 นาที
+3. กด **Create and deploy** ระบบจะสร้างฐานข้อมูล D1 ที่เก็บรูป R2 ตาราง และงานตั้งเวลาให้อัตโนมัติ รอ 2–3 นาที
+
+> **ถ้าเชื่อม repo ผ่านหน้า Workers โดยตรง:** ใช้ Deploy command `npx wrangler deploy` ได้เลย แล้วไปตั้ง **SETUP_CODE** เองที่ Settings → Variables and Secrets → Add → ประเภท **Secret**
+> **ถ้า deploy ขึ้น error เรื่อง R2:** เข้า Dashboard → R2 Object Storage → เปิดใช้งาน R2 หนึ่งครั้ง (แพ็กเกจฟรี) แล้วกด Retry build
 4. เปิดลิงก์ `https://lbp-workforce.<ชื่อบัญชี>.workers.dev` ด้วยมือถือของผู้จัดการ
 5. ใส่ชื่อผู้จัดการกับ SETUP_CODE แล้วสแกน Face ID / ลายนิ้วมือ
 6. แก้พิกัดบริษัท (`OFFICE_LAT`, `OFFICE_LNG`) ที่ Cloudflare Dashboard → Workers → lbp-workforce → Settings → Variables and Secrets
@@ -70,30 +73,18 @@ npm run setup
 
 เมื่อเสร็จแล้ว สคริปต์จะแสดงรหัสเชิญของผู้จัดการ เหลือแค่ผูกโดเมนบริษัท (ข้อ 6 ด้านล่าง)
 
-ถ้าต้องการทำทีละขั้นเอง ทำตามขั้นตอนต่อไปนี้แทน
+ถ้าต้องการทำทีละขั้นเอง
 
 ```bash
 npm install
 npx wrangler login
+npx wrangler deploy                   # สร้าง D1 + R2 ให้อัตโนมัติ
+npx wrangler secret put SETUP_CODE    # รหัสลับสำหรับตั้งค่าผู้จัดการคนแรก
 ```
 
-**1. สร้างฐานข้อมูล D1**
+ระบบจะสร้างตารางในฐานข้อมูลและกุญแจ Web Push ให้เองตอนเปิดใช้ครั้งแรก
 
-```bash
-npx wrangler d1 create lbp-db
-```
-
-นำ `database_id` ที่ได้ไปแทนค่า `database_id` เดิมในไฟล์ `wrangler.jsonc`
-
-**2. สร้างที่เก็บรูป R2**
-
-```bash
-npx wrangler r2 bucket create lbp-photos
-```
-
-> การเปิดใช้ R2 ครั้งแรก Cloudflare อาจขอให้ผูกบัตร แต่จะไม่คิดเงินถ้าใช้ไม่เกินโควตาฟรี
-
-**3. ตั้งค่าบริษัทใน `wrangler.jsonc` → `vars`**
+**ตั้งค่าบริษัทใน `wrangler.jsonc` → `vars`**
 
 | ค่า | ความหมาย |
 |---|---|
@@ -106,28 +97,13 @@ npx wrangler r2 bucket create lbp-photos
 | `QUOTE_SLA_HOURS` | เป้าหมายเวลาทำใบเสนอราคา |
 | `SELFIE_RETENTION_DAYS` | เก็บเซลฟี่กี่วันแล้วลบอัตโนมัติ (PDPA) |
 
-**4. สร้างตาราง**
-
-```bash
-npm run db:migrate
-npx wrangler secret put SETUP_CODE     # รหัสลับสำหรับตั้งค่าผู้จัดการคนแรก
-```
-
-**5. Deploy**
-
-```bash
-npm run deploy
-```
-
-ระบบจะสร้างกุญแจ Web Push ให้เองตอนเปิดใช้ครั้งแรก
-
-**6. ผูกโดเมนของบริษัท — ต้องทำก่อนให้พนักงานลงทะเบียน**
+**ผูกโดเมนของบริษัท — ต้องทำก่อนให้พนักงานลงทะเบียน**
 
 ไปที่ Cloudflare Dashboard → Workers → lbp-workforce → Settings → Domains & Routes → Add Custom Domain เช่น `app.ชื่อบริษัท.com`
 
 > **สำคัญ:** passkey ผูกกับชื่อโดเมน ถ้าเปลี่ยนโดเมนภายหลัง พนักงานทุกคนต้องลงทะเบียนเครื่องใหม่
 
-**7. เริ่มใช้งาน**
+**เริ่มใช้งาน**
 
 1. ผู้จัดการเปิดเว็บด้วยมือถือ ระบบจะแสดงหน้า **ตั้งค่าครั้งแรก** ให้ใส่ชื่อและ SETUP_CODE แล้วลงทะเบียนเครื่อง
 2. เข้าเมนู **พนักงาน → เพิ่มพนักงาน** ระบบออกรหัสเชิญให้แต่ละคน (ใช้ได้ภายใน 7 วัน)

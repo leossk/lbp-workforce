@@ -1,7 +1,7 @@
 -- LBP Workforce schema (Cloudflare D1 / SQLite)
 -- เวลาเก็บเป็น epoch milliseconds (UTC); day เก็บเป็น YYYY-MM-DD ตามเวลาไทย
 
-CREATE TABLE employees (
+CREATE TABLE IF NOT EXISTS employees (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('office','driver','sales','manager')),
@@ -14,7 +14,7 @@ CREATE TABLE employees (
 );
 
 -- passkey (Face ID / ลายนิ้วมือ) — 1 คน 1 เครื่อง: ลงทะเบียนใหม่จะยกเลิกของเดิม
-CREATE TABLE credentials (
+CREATE TABLE IF NOT EXISTS credentials (
   id TEXT PRIMARY KEY,
   employee_id INTEGER NOT NULL REFERENCES employees(id),
   public_key TEXT NOT NULL,
@@ -25,16 +25,16 @@ CREATE TABLE credentials (
   last_used INTEGER,
   revoked INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX idx_cred_emp ON credentials(employee_id);
+CREATE INDEX IF NOT EXISTS idx_cred_emp ON credentials(employee_id);
 
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   employee_id INTEGER NOT NULL,
   credential_id TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
 
-CREATE TABLE challenges (
+CREATE TABLE IF NOT EXISTS challenges (
   id TEXT PRIMARY KEY,
   challenge TEXT NOT NULL,
   employee_id INTEGER,
@@ -43,7 +43,7 @@ CREATE TABLE challenges (
   expires INTEGER NOT NULL
 );
 
-CREATE TABLE punches (
+CREATE TABLE IF NOT EXISTS punches (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   employee_id INTEGER NOT NULL,
   day TEXT NOT NULL,
@@ -56,10 +56,10 @@ CREATE TABLE punches (
   selfie_key TEXT,
   UNIQUE (employee_id, day, kind)
 );
-CREATE INDEX idx_punch_day ON punches(day);
+CREATE INDEX IF NOT EXISTS idx_punch_day ON punches(day);
 
 -- ใบงานพนักงานขับรถ
-CREATE TABLE stops (
+CREATE TABLE IF NOT EXISTS stops (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   driver_id INTEGER NOT NULL,
   day TEXT NOT NULL,
@@ -73,9 +73,9 @@ CREATE TABLE stops (
   done_at INTEGER,
   photo_key TEXT
 );
-CREATE INDEX idx_stops_driver_day ON stops(driver_id, day);
+CREATE INDEX IF NOT EXISTS idx_stops_driver_day ON stops(driver_id, day);
 
-CREATE TABLE ot_requests (
+CREATE TABLE IF NOT EXISTS ot_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   driver_id INTEGER NOT NULL,
   day TEXT NOT NULL,
@@ -92,7 +92,7 @@ CREATE TABLE ot_requests (
   UNIQUE (driver_id, day)
 );
 
-CREATE TABLE contacts (
+CREATE TABLE IF NOT EXISTS contacts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   org_type TEXT NOT NULL CHECK (org_type IN ('hosp','sao','muni')),
   org TEXT NOT NULL,
@@ -104,9 +104,9 @@ CREATE TABLE contacts (
   last_visit INTEGER,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_contacts_org ON contacts(org);
+CREATE INDEX IF NOT EXISTS idx_contacts_org ON contacts(org);
 
-CREATE TABLE visits (
+CREATE TABLE IF NOT EXISTS visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sales_id INTEGER NOT NULL,
   contact_id INTEGER,
@@ -116,9 +116,9 @@ CREATE TABLE visits (
   topic TEXT, result TEXT,
   lat REAL, lng REAL
 );
-CREATE INDEX idx_visits_day ON visits(day);
+CREATE INDEX IF NOT EXISTS idx_visits_day ON visits(day);
 
-CREATE TABLE quotes (
+CREATE TABLE IF NOT EXISTS quotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT,
   sales_id INTEGER NOT NULL,
@@ -135,7 +135,7 @@ CREATE TABLE quotes (
   confirmed_at INTEGER
 );
 
-CREATE TABLE workload (
+CREATE TABLE IF NOT EXISTS workload (
   employee_id INTEGER NOT NULL,
   day TEXT NOT NULL,
   counts TEXT NOT NULL DEFAULT '{}',
@@ -145,7 +145,7 @@ CREATE TABLE workload (
 );
 
 -- กล่องรายงานของผู้จัดการ
-CREATE TABLE reports (
+CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   employee_id INTEGER NOT NULL,
   day TEXT NOT NULL,
@@ -156,7 +156,7 @@ CREATE TABLE reports (
   UNIQUE (employee_id, day, type)
 );
 
-CREATE TABLE leaves (
+CREATE TABLE IF NOT EXISTS leaves (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   employee_id INTEGER NOT NULL,
   type TEXT NOT NULL,
@@ -172,7 +172,7 @@ CREATE TABLE leaves (
 );
 
 -- สุ่มตรวจเซลฟี่
-CREATE TABLE audits (
+CREATE TABLE IF NOT EXISTS audits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   employee_id INTEGER NOT NULL,
   punch_id INTEGER,
@@ -184,7 +184,7 @@ CREATE TABLE audits (
   reviewed_by INTEGER, reviewed_at INTEGER
 );
 
-CREATE TABLE device_requests (
+CREATE TABLE IF NOT EXISTS device_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   employee_id INTEGER NOT NULL,
   note TEXT,

@@ -9,12 +9,14 @@
   // หน้าเว็บ (public/) เสิร์ฟเป็น static assets ฟรีไม่จำกัด — /api/* ส่งเข้า Worker
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
 
-  // ฐานข้อมูล D1 — ปุ่ม Deploy to Cloudflare สร้างให้และแทนค่า database_id อัตโนมัติ
+  // ฐานข้อมูล D1 — ไม่ต้องใส่ database_id: wrangler deploy สร้างให้อัตโนมัติ
+  // และระบบสร้างตารางเองตอนเริ่มทำงาน (ไฟล์ใน migrations/)
   "d1_databases": [
-    { "binding": "DB", "database_name": "lbp-db", "database_id": "7c1f3a52-9d4e-4b8a-a2f1-5e6d0c3b9a17", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "lbp-db", "migrations_dir": "migrations" }
   ],
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
 
-  // เก็บรูปเซลฟี่ / ใบส่งของ / เอกสารแนบใบลา
+  // เก็บรูปเซลฟี่ / ใบส่งของ / เอกสารแนบใบลา — wrangler deploy สร้าง bucket ให้อัตโนมัติ
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "lbp-photos" }],
 
   // ทุก 5 นาที: เตือนลืมสแกน 08:05 / 17:30, พักเที่ยงเกิน, ใบเสนอราคาใกล้เกินเวลา,
