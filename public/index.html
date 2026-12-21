@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1f9a">
+<title>LBP Workforce</title>
+<link rel="icon" href="logo.webp">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LBP">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<section id="login" class="login" hidden>
+  <div class="lg-card">
+    <img src="logo.webp" alt="LBP Medical &amp; Science" class="lg-logo">
+    <h1>LBP Workforce</h1>
+    <p class="lg-sub">บริษัท แอลบีพี เมดิคอล แอนด์ ซายน์ จำกัด</p>
+    <div id="firstrun" class="lg-sec" hidden>
+      <p class="calc">ยินดีต้อนรับ — ระบบยังไม่มีผู้ใช้ ตั้งค่าผู้จัดการคนแรกและลงทะเบียน Face ID / ลายนิ้วมือของเครื่องนี้</p>
+      <label class="f">ชื่อ–นามสกุลผู้จัดการ<input id="fr-name" autocomplete="name"></label>
+      <label class="f">รหัสตั้งค่า (SETUP_CODE ที่ตั้งไว้ตอน deploy)<input id="fr-code" type="password" autocomplete="off"></label>
+      <button class="btn lg-btn" data-act="firstrun">ตั้งค่าและลงทะเบียนเครื่องนี้</button>
+    </div>
+    <div id="normal" class="lg-sec">
+    <button class="btn lg-btn" data-act="login" id="btn-login"></button>
+    <small>ใช้ Face ID หรือลายนิ้วมือของเครื่องที่ลงทะเบียนไว้</small>
+    <div class="lg-or"><span>พนักงานใหม่ หรือเปลี่ยนเครื่อง</span></div>
+    <label class="f">รหัสเชิญจากผู้จัดการ<input id="invite" autocomplete="one-time-code" autocapitalize="characters" placeholder="เช่น AB12-CD34" maxlength="12"></label>
+    <button class="btn ghost" data-act="register">ลงทะเบียนเครื่องนี้</button>
+    </div>
+    <p class="lg-msg" id="lgmsg" role="status"></p>
+  </div>
+</section>
+
+<div class="app" id="app" hidden>
+<aside class="side">
+  <div class="brand"><img src="logo.webp" alt="LBP"><div><b>LBP Workforce</b><small>แอลบีพี เมดิคอล แอนด์ ซายน์</small></div></div>
+  <nav class="snav" id="snav"></nav>
+  <div class="me" id="me"></div>
+  <button class="reset" data-act="logout">ออกจากระบบ</button>
+</aside>
+<div class="main">
+  <header class="top">
+    <div class="mlogo"><img src="logo.webp" alt="LBP"><b>LBP Workforce</b></div>
+    <div class="who" id="who"></div>
+  </header>
+  <main id="view"></main>
+</div>
+<nav class="bnav" id="bnav"></nav>
+</div>
+
+<div class="ov" id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="webauthn.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

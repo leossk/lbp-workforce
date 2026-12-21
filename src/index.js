@@ -1,0 +1,913 @@
+// LBP Workforce — Cloudflare Worker API
+// ลงเวลา (passkey + GPS + สุ่มเซลฟี่), ใบงานคนขับ + OT, เยี่ยมลูกค้า, ใบเสนอราคา, workload, ใบลา
+import {
+  generateRegistrationOptions, verifyRegistrationResponse,
+  generateAuthenticationOptions, verifyAuthenticationResponse,
+} from '@simplewebauthn/server';
+import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
+import { sendPush, generateVapid } from './push.js';
+
+// ---------- constants & helpers ----------
+const BKK = 7 * 3600e3;               // ประเทศไทย UTC+7 ไม่มี daylight saving
+const DAY_MS = 864e5;
+const SESSION_DAYS = 30;
+const LEAVE_BAL = { 'ลาป่วย': 30, 'ลากิจ': 6, 'ลาพักร้อน': 6 };
+const STEPS = { office: ['in', 'brk', 'back', 'out'], driver: ['in', 'out'], sales: ['in', 'out'], manager: ['in', 'out'] };
+const KIND_TH = { in: 'เข้างาน', brk: 'พักเที่ยง', back: 'กลับเข้างาน', out: 'ออกงาน' };
+const WL_KEYS = ['do', 'inv', 'po', 'acc', 'bid', 'bank', 'field', 'cheque', 'debt'];
+const ORG_TYPES = ['hosp', 'sao', 'muni'];
+const ORG_TH = { hosp: 'โรงพยาบาล', sao: 'อบต.', muni: 'เทศบาล' };
+const RESULTS = ['สนใจ', 'ขอใบเสนอราคา', 'นัดครั้งถัดไป', 'ไม่สนใจ'];
+
+const dayOf = (ms) => new Date(ms + BKK).toISOString().slice(0, 10);
+const minOf = (ms) => { const d = new Date(ms + BKK); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const hm2min = (s) => { const [a, b] = String(s).split(':'); return +a * 60 + +b; };
+const min2hm = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const durTH = (m) => (m < 60 ? `${m} นาที` : `${Math.floor(m / 60)} ชม.${m % 60 ? ' ' + (m % 60) + ' นาที' : ''}`);
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+const num = (v) => (v === null || v === undefined || v === '' || !isFinite(+v) ? null : +v);
+
+function rid(n = 24) { const a = new Uint8Array(n); crypto.getRandomValues(a); return isoBase64URL.fromBuffer(a); }
+function inviteCode() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', a = new Uint8Array(8);
+  crypto.getRandomValues(a);
+  const s = [...a].map((x) => c[x % c.length]).join('');
+  return s.slice(0, 4) + '-' + s.slice(4);
+}
+function distM(lat1, lng1, lat2, lng2) {
+  if ([lat1, lng1, lat2, lng2].some((v) => v === null || v === undefined)) return null;
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r, dLng = (lng2 - lng1) * r;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+function workdaysBetween(from, to, wd) { // inclusive, YYYY-MM-DD
+  let n = 0;
+  for (let t = Date.parse(from + 'T00:00:00Z'); t <= Date.parse(to + 'T00:00:00Z'); t += DAY_MS) if (wd.includes(new Date(t).getUTCDay())) n++;
+  return n;
+}
+
+function cfg(env) {
+  return {
+    rpName: env.RP_NAME || 'LBP Workforce',
+    officeLat: num(env.OFFICE_LAT), officeLng: num(env.OFFICE_LNG),
+    officeR: +env.OFFICE_RADIUS_M || 150, stopR: +env.STOP_RADIUS_M || 200,
+    start: hm2min(env.WORK_START || '08:00'), end: hm2min(env.WORK_END || '17:00'),
+    lunch: +env.LUNCH_MIN || 60,
+    workdays: String(env.WORKDAYS || '1,2,3,4,5').split(',').map(Number),
+    selfieRate: env.SELFIE_RATE === undefined ? 0.2 : +env.SELFIE_RATE,
+    slaMs: (+env.QUOTE_SLA_HOURS || 4) * 3600e3,
+    retention: +env.SELFIE_RETENTION_DAYS || 90,
+  };
+}
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const bad = (m) => { throw new HttpError(400, m); };
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
+});
+const all = async (env, sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
+const one = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).first();
+const run = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).run();
+
+async function putPhoto(env, prefix, ownerId, dataUrl, maxBytes = 2_500_000) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
+  if (!m) bad('รูปไม่ถูกต้อง');
+  const bin = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  if (bin.length > maxBytes) bad('รูปใหญ่เกินไป');
+  const now = Date.now();
+  const key = `${prefix}/${dayOf(now)}/${ownerId}-${now}-${rid(4)}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  await env.PHOTOS.put(key, bin, { httpMetadata: { contentType: 'image/' + m[1] } });
+  return key;
+}
+
+// ---------- auth ----------
+function cookie(req, name) {
+  const m = (req.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+  return m ? m[1] : null;
+}
+async function auth(req, env) {
+  const t = cookie(req, 'sid');
+  if (!t) return null;
+  return one(env, `SELECT e.id, e.name, e.role, e.position, s.credential_id
+    FROM sessions s JOIN employees e ON e.id = s.employee_id
+    JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
+    WHERE s.token = ? AND s.expires > ? AND e.active = 1`, t, Date.now());
+}
+async function newSession(env, empId, credId) {
+  const token = rid(32);
+  await run(env, 'INSERT INTO sessions (token, employee_id, credential_id, expires) VALUES (?,?,?,?)', token, empId, credId, Date.now() + SESSION_DAYS * DAY_MS);
+  return `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+}
+async function saveChallenge(env, challenge, purpose, empId = null, data = null) {
+  const id = rid(16);
+  await run(env, 'INSERT INTO challenges (id, challenge, employee_id, purpose, data, expires) VALUES (?,?,?,?,?,?)',
+    id, challenge, empId, purpose, data ? JSON.stringify(data) : null, Date.now() + 5 * 60e3);
+  return id;
+}
+async function takeChallenge(env, id, purpose, empId = null) {
+  const c = await one(env, 'SELECT * FROM challenges WHERE id = ?', str(id, 64));
+  if (c) await run(env, 'DELETE FROM challenges WHERE id = ?', c.id);
+  if (!c || c.purpose !== purpose || c.expires < Date.now() || (empId !== null && c.employee_id !== empId)) bad('หมดเวลายืนยันตัวตน กรุณาลองใหม่');
+  return { ...c, data: c.data ? JSON.parse(c.data) : null };
+}
+async function verifyAssertion(env, url, response, challenge, empId = null) {
+  const cred = await one(env, 'SELECT * FROM credentials WHERE id = ? AND revoked = 0', str(response?.id, 512));
+  if (!cred || (empId !== null && cred.employee_id !== empId)) throw new HttpError(401, 'ไม่พบ passkey ของเครื่องนี้ในระบบ');
+  let v;
+  try {
+    v = await verifyAuthenticationResponse({
+      response, expectedChallenge: challenge, expectedOrigin: url.origin, expectedRPID: url.hostname,
+      requireUserVerification: true,
+      credential: { id: cred.id, publicKey: isoBase64URL.toBuffer(cred.public_key), counter: cred.counter, transports: JSON.parse(cred.transports || '[]') },
+    });
+  } catch (e) { throw new HttpError(401, 'ยืนยันตัวตนไม่สำเร็จ'); }
+  if (!v.verified) throw new HttpError(401, 'ยืนยันตัวตนไม่สำเร็จ');
+  await run(env, 'UPDATE credentials SET counter = ?, last_used = ? WHERE id = ?', v.authenticationInfo.newCounter, Date.now(), cred.id);
+  return cred;
+}
+
+const A = {}; // handlers
+
+A.inviteOptions = async ({ env, url, body }) => {
+  const code = str(body.code, 20).toUpperCase().replace(/\s/g, '');
+  const e = await one(env, 'SELECT * FROM employees WHERE invite_code = ? AND invite_expires > ? AND active = 1', code, Date.now());
+  if (!e) bad('รหัสเชิญไม่ถูกต้องหรือหมดอายุ');
+  const options = await generateRegistrationOptions({
+    rpName: cfg(env).rpName, rpID: url.hostname,
+    userName: `lbp-${e.id}`, userDisplayName: e.name, userID: isoUint8Array.fromUTF8String(`lbp-${e.id}`),
+    attestationType: 'none',
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required', authenticatorAttachment: 'platform' },
+  });
+  const challengeId = await saveChallenge(env, options.challenge, 'reg', e.id);
+  return json({ challengeId, options, name: e.name });
+};
+
+A.register = async ({ env, url, body }) => {
+  const ch = await takeChallenge(env, body.challengeId, 'reg');
+  const e = await one(env, 'SELECT * FROM employees WHERE id = ? AND invite_expires > ? AND active = 1', ch.employee_id, Date.now());
+  if (!e) bad('รหัสเชิญหมดอายุ');
+  let v;
+  try {
+    v = await verifyRegistrationResponse({
+      response: body.response, expectedChallenge: ch.challenge, expectedOrigin: url.origin, expectedRPID: url.hostname, requireUserVerification: true,
+    });
+  } catch (err) { bad('ลงทะเบียน passkey ไม่สำเร็จ'); }
+  if (!v.verified) bad('ลงทะเบียน passkey ไม่สำเร็จ');
+  const c = v.registrationInfo.credential, now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE credentials SET revoked = 1 WHERE employee_id = ?').bind(e.id), // 1 คน 1 เครื่อง
+    env.DB.prepare('DELETE FROM sessions WHERE employee_id = ?').bind(e.id),
+    env.DB.prepare('INSERT INTO credentials (id, employee_id, public_key, counter, transports, device_label, created_at) VALUES (?,?,?,?,?,?,?)')
+      .bind(c.id, e.id, isoBase64URL.fromBuffer(c.publicKey), c.counter, JSON.stringify(c.transports || []), str(body.device, 60), now),
+    env.DB.prepare('UPDATE employees SET invite_code = NULL, invite_expires = NULL WHERE id = ?').bind(e.id),
+    env.DB.prepare("UPDATE device_requests SET status = 'done' WHERE employee_id = ? AND status = 'approved'").bind(e.id),
+  ]);
+  const setCookie = await newSession(env, e.id, c.id);
+  return json({ ok: true }, 200, { 'set-cookie': setCookie });
+};
+
+// ตั้งค่าครั้งแรก: ใช้ได้เฉพาะตอนยังไม่มีพนักงานในระบบ และต้องใส่ SETUP_CODE ที่ตั้งไว้ตอน deploy
+A.setupStatus = async ({ env }) => {
+  const n = (await one(env, 'SELECT COUNT(*) AS n FROM employees')).n;
+  return json({ needed: n === 0, configured: !!env.SETUP_CODE });
+};
+A.setup = async ({ env, body }) => {
+  if ((await one(env, 'SELECT COUNT(*) AS n FROM employees')).n > 0) throw new HttpError(403, 'ระบบตั้งค่าไปแล้ว');
+  if (!env.SETUP_CODE) bad('ยังไม่ได้ตั้งค่า SETUP_CODE ใน Cloudflare');
+  const given = new TextEncoder().encode(str(body.code, 100)), want = new TextEncoder().encode(String(env.SETUP_CODE).trim());
+  let diff = given.length ^ want.length;
+  for (let i = 0; i < want.length; i++) diff |= want[i] ^ (given[i] || 0);
+  if (diff) { await new Promise((r) => setTimeout(r, 800)); throw new HttpError(403, 'รหัสตั้งค่าไม่ถูกต้อง'); }
+  const name = str(body.name, 80) || 'ผู้จัดการ', code = inviteCode();
+  await run(env, 'INSERT INTO employees (name, role, position, invite_code, invite_expires, created_at) VALUES (?,?,?,?,?,?)',
+    name, 'manager', 'ผู้จัดการ', code, Date.now() + DAY_MS, Date.now());
+  return json({ ok: true, code });
+};
+
+A.loginOptions = async ({ env, url }) => {
+  const options = await generateAuthenticationOptions({ rpID: url.hostname, userVerification: 'required' });
+  const challengeId = await saveChallenge(env, options.challenge, 'login');
+  return json({ challengeId, options });
+};
+
+A.login = async ({ env, url, body }) => {
+  const ch = await takeChallenge(env, body.challengeId, 'login');
+  const cred = await verifyAssertion(env, url, body.response, ch.challenge);
+  const e = await one(env, 'SELECT id FROM employees WHERE id = ? AND active = 1', cred.employee_id);
+  if (!e) throw new HttpError(403, 'บัญชีนี้ถูกปิดใช้งาน');
+  return json({ ok: true }, 200, { 'set-cookie': await newSession(env, e.id, cred.id) });
+};
+
+A.logout = async ({ env, req }) => {
+  const t = cookie(req, 'sid');
+  if (t) await run(env, 'DELETE FROM sessions WHERE token = ?', t);
+  return json({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
+};
+
+A.me = async ({ env, me }) => {
+  const c = cfg(env), now = Date.now(), day = dayOf(now);
+  const p = await all(env, 'SELECT kind, at, in_zone, selfie_key IS NOT NULL AS selfie FROM punches WHERE employee_id = ? AND day = ?', me.id, day);
+  const cred = await one(env, 'SELECT device_label, created_at FROM credentials WHERE id = ?', me.credential_id);
+  const dr = await one(env, "SELECT status FROM device_requests WHERE employee_id = ? AND status IN ('pending','approved') ORDER BY id DESC", me.id);
+  return json({
+    me: { id: me.id, name: me.name, role: me.role, position: me.position },
+    config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, slaMs: c.slaMs },
+    now, day, steps: STEPS[me.role],
+    punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
+    device: cred ? { label: cred.device_label, since: cred.created_at } : null,
+    deviceRequest: dr?.status || null,
+    vapidPublicKey: (await getVapid(env)).publicKey,
+    pushCount: (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ?', me.id)).n,
+    unread: (await one(env, 'SELECT COUNT(*) AS n FROM notifications WHERE employee_id = ? AND read_at IS NULL', me.id)).n,
+  });
+};
+
+// ---------- punch (passkey + GPS + random selfie) ----------
+async function nextKind(env, me, day) {
+  const done = (await all(env, 'SELECT kind FROM punches WHERE employee_id = ? AND day = ?', me.id, day)).map((r) => r.kind);
+  return STEPS[me.role].find((k) => !done.includes(k)) || null;
+}
+
+A.punchOptions = async ({ env, url, me, body }) => {
+  const c = cfg(env), day = dayOf(Date.now());
+  const kind = await nextKind(env, me, day);
+  if (!kind || kind !== body.kind) bad('ลำดับการสแกนไม่ถูกต้อง กรุณารีเฟรชหน้า');
+  const lat = num(body.lat), lng = num(body.lng), acc = num(body.acc);
+  const zoneRequired = me.role === 'office' || (me.role === 'driver' && (kind === 'in' || kind === 'out'));
+  const d = distM(lat, lng, c.officeLat, c.officeLng);
+  const inZone = d === null ? 0 : d <= c.officeR + Math.min(acc || 0, 100) ? 1 : 0;
+  let reason = null;
+  if (lat === null) reason = 'ไม่มีสัญญาณ GPS';
+  else if (zoneRequired && !inZone) reason = `สแกนนอกเขตบริษัท (ห่าง ${d} ม.)`;
+  else if (Math.random() < c.selfieRate) reason = 'สุ่มตรวจ';
+  const creds = await all(env, 'SELECT id, transports FROM credentials WHERE employee_id = ? AND revoked = 0', me.id);
+  const options = await generateAuthenticationOptions({
+    rpID: url.hostname, userVerification: 'required',
+    allowCredentials: creds.map((x) => ({ id: x.id, transports: JSON.parse(x.transports || '[]') })),
+  });
+  const challengeId = await saveChallenge(env, options.challenge, 'punch', me.id, { kind, lat, lng, acc, dist: d, inZone, zoneRequired, reason });
+  return json({ challengeId, options, selfie: !!reason, reason, inZone: !!inZone, distance: d, zoneRequired });
+};
+
+A.punch = async (ctx) => {
+  const { env, url, me, body } = ctx;
+  const c = cfg(env);
+  const ch = await takeChallenge(env, body.challengeId, 'punch', me.id);
+  const cred = await verifyAssertion(env, url, body.response, ch.challenge, me.id);
+  const x = ch.data, now = Date.now(), day = dayOf(now), m = minOf(now);
+  if ((await nextKind(env, me, day)) !== x.kind) bad('สแกนรายการนี้ไปแล้ว');
+  if (x.reason && !body.photo) bad('ต้องถ่ายเซลฟี่ก่อนบันทึก');
+  const selfieKey = x.reason ? await putPhoto(env, 'selfie', me.id, body.photo, 600_000) : null;
+  const r = await run(env, `INSERT INTO punches (employee_id, day, kind, at, lat, lng, acc, dist_m, in_zone, credential_id, selfie_key)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`, me.id, day, x.kind, now, x.lat, x.lng, x.acc, x.dist, x.inZone, cred.id, selfieKey);
+  const punchId = r.meta.last_row_id;
+  if (x.reason) await run(env, 'INSERT INTO audits (employee_id, punch_id, kind, at, reason, photo_key) VALUES (?,?,?,?,?,?)', me.id, punchId, x.kind, now, x.reason, selfieKey);
+  if (x.reason && x.reason !== 'สุ่มตรวจ') later(ctx, toManagers(env, { title: 'สแกนผิดปกติ', body: `${me.name} สแกน${KIND_TH[x.kind]} ${min2hm(m)} · ${x.reason}`, url: '/#approve' }));
+
+  let msg = `บันทึก${KIND_TH[x.kind]} ${min2hm(m)} น.`;
+  if (x.kind === 'in' && m > c.start) msg += ` · มาสาย ${m - c.start} นาที`;
+  if (x.kind === 'back') {
+    const b = await one(env, "SELECT at FROM punches WHERE employee_id = ? AND day = ? AND kind = 'brk'", me.id, day);
+    const used = b ? Math.round((now - b.at) / 60e3) : 0;
+    if (used > c.lunch) msg += ` · พักเกิน ${used - c.lunch} นาที`;
+  }
+  if (x.zoneRequired && !x.inZone) msg += ' · นอกเขตบริษัท ผู้จัดการจะตรวจสอบ';
+  let ot = null;
+  if (me.role === 'driver' && x.kind === 'out' && m > c.end) ot = await createOT(env, c, me.id, day, now, x);
+  if (ot) {
+    msg += ot.cert_min > 0 ? ` · สร้างคำขอ OT ${durTH(ot.cert_min)} รออนุมัติ` : ' · ไม่มี OT ที่รับรองได้';
+    later(ctx, toManagers(env, { title: 'คำขอ OT ใหม่', body: `${me.name} · รับรอง ${durTH(ot.cert_min)}${ot.flags ? ` · ติดธง ${ot.flags} รายการ` : ''}`, url: '/#approve' }));
+  }
+  return json({ ok: true, message: msg, kind: x.kind, at: now });
+};
+
+async function createOT(env, c, driverId, day, outAt, x) {
+  const stops = await all(env, 'SELECT * FROM stops WHERE driver_id = ? AND day = ? ORDER BY seq', driverId, day);
+  const done = stops.filter((s) => s.done_at);
+  const outMin = minOf(outAt), flags = [];
+  let lastDone = null, ret = 30, certEnd = c.end;
+  if (done.length) {
+    const last = done.reduce((a, b) => (b.done_at > a.done_at ? b : a));
+    lastDone = last.done_at; ret = last.return_min || 30;
+    certEnd = minOf(lastDone) + ret + 15;
+  } else flags.push('ไม่มีจุดส่งของที่ส่งเสร็จในวันนี้');
+  const claim = Math.max(0, outMin - c.end);
+  const cert = Math.max(0, Math.min(outMin, certEnd) - c.end);
+  if (outMin > certEnd) flags.push(`สแกนออกหลังเวลางานจริง ${durTH(outMin - certEnd)} (ไม่นับเป็น OT)`);
+  if (x.zoneRequired && !x.inZone) flags.push(x.dist === null ? 'สแกนออกโดยไม่มี GPS' : `สแกนออกนอกเขตบริษัท ห่าง ${x.dist} ม.`);
+  const far = stops.filter((s) => s.arr_dist !== null && s.arr_dist > c.stopR);
+  if (far.length) flags.push(`เช็คอินห่างจุดส่งเกิน ${c.stopR} ม. จำนวน ${far.length} จุด`);
+  if (stops.length > done.length) flags.push(`ส่งของไม่ครบ ${stops.length - done.length} จุด`);
+  const ot = { cert_min: cert, flags: flags.length };
+  await run(env, `INSERT OR REPLACE INTO ot_requests (driver_id, day, stops_done, last_done, return_min, out_at, claim_min, cert_min, cert_end_min, flags, status)
+    VALUES (?,?,?,?,?,?,?,?,?,?, 'pending')`, driverId, day, done.length, lastDone, ret, outAt, claim, cert, certEnd, JSON.stringify(flags));
+  return ot;
+}
+
+// ---------- stats ----------
+A.stats = async ({ env, me, url }) => {
+  const c = cfg(env), now = Date.now(), today = dayOf(now);
+  const empId = me.role === 'manager' && url.searchParams.get('employee_id') ? +url.searchParams.get('employee_id') : me.id;
+  const emp = await one(env, 'SELECT created_at FROM employees WHERE id = ?', empId);
+  const month = today.slice(0, 7), year = today.slice(0, 4);
+  const ins = await all(env, "SELECT day, at FROM punches WHERE employee_id = ? AND kind = 'in' AND day >= ?", empId, month + '-01');
+  let late = 0, lateMin = 0;
+  for (const p of ins) { const m = minOf(p.at); if (m > c.start) { late++; lateMin += m - c.start; } }
+  const lv = await all(env, "SELECT * FROM leaves WHERE employee_id = ? AND status = 'approved' AND date_to >= ?", empId, year + '-01-01');
+  const used = Object.fromEntries(Object.keys(LEAVE_BAL).map((k) => [k, 0]));
+  for (const l of lv) if (used[l.type] !== undefined) used[l.type] += l.days;
+  // ขาดงาน = วันทำงานตั้งแต่ต้นเดือนถึงเมื่อวาน ที่ไม่มีสแกนเข้าและไม่มีใบลาอนุมัติ
+  const inDays = new Set(ins.map((p) => p.day));
+  const startDay = [month + '-01', dayOf(emp?.created_at || now)].sort().pop();
+  let absent = 0;
+  for (let t = Date.parse(startDay + 'T00:00:00Z'); t < Date.parse(today + 'T00:00:00Z'); t += DAY_MS) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    if (!c.workdays.includes(new Date(t).getUTCDay()) || inDays.has(d)) continue;
+    if (lv.some((l) => l.date_from <= d && l.date_to >= d)) continue;
+    absent++;
+  }
+  return json({ late, lateMin, absent, used, balance: LEAVE_BAL });
+};
+
+// ---------- stops & OT ----------
+A.stops = async ({ env, me, url }) => {
+  const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : dayOf(Date.now());
+  const driver = me.role === 'manager' ? +url.searchParams.get('driver_id') || 0 : me.id;
+  const rows = await all(env, 'SELECT * FROM stops WHERE driver_id = ? AND day = ? ORDER BY seq', driver, day);
+  return json({ day, stops: rows });
+};
+A.addStop = async (ctx) => {
+  const { env, body } = ctx;
+  const driver = await one(env, "SELECT id FROM employees WHERE id = ? AND role = 'driver' AND active = 1", +body.driver_id);
+  if (!driver) bad('เลือกพนักงานขับรถ');
+  const day = isDay(body.day) ? body.day : dayOf(Date.now());
+  const name = str(body.name, 120); if (!name) bad('ใส่ชื่อจุดส่งของ');
+  const plan = /^\d{2}:\d{2}$/.test(body.plan_time || '') ? body.plan_time : null;
+  const seq = ((await one(env, 'SELECT MAX(seq) AS m FROM stops WHERE driver_id = ? AND day = ?', driver.id, day))?.m || 0) + 1;
+  await run(env, 'INSERT INTO stops (driver_id, day, seq, name, doc_no, plan_time, lat, lng, return_min) VALUES (?,?,?,?,?,?,?,?,?)',
+    driver.id, day, seq, name, str(body.doc_no, 40), plan, num(body.lat), num(body.lng), Math.min(600, Math.max(0, +body.return_min || 30)));
+  later(ctx, notify(env, [driver.id], { title: 'มีใบงานใหม่', body: `${name}${plan ? ' · นัด ' + plan : ''} (${fDay(day)})`, url: '/#route' }));
+  return json({ ok: true });
+};
+A.delStop = async ({ env, params }) => {
+  const s = await one(env, 'SELECT * FROM stops WHERE id = ?', +params[0]);
+  if (!s) bad('ไม่พบจุดส่ง'); if (s.arr_at) bad('คนขับเช็คอินจุดนี้แล้ว ลบไม่ได้');
+  await run(env, 'DELETE FROM stops WHERE id = ?', s.id);
+  return json({ ok: true });
+};
+async function ownStop(env, me, id) {
+  const s = await one(env, 'SELECT * FROM stops WHERE id = ? AND driver_id = ?', +id, me.id);
+  if (!s) bad('ไม่พบจุดส่ง');
+  if (s.day !== dayOf(Date.now())) bad('จุดส่งนี้ไม่ใช่ของวันนี้');
+  return s;
+}
+A.arrive = async ({ env, me, params, body }) => {
+  const s = await ownStop(env, me, params[0]);
+  if (s.arr_at) bad('เช็คอินจุดนี้แล้ว');
+  if (!(await one(env, "SELECT 1 FROM punches WHERE employee_id = ? AND day = ? AND kind = 'in'", me.id, s.day))) bad('กรุณาสแกนเข้างานก่อน');
+  const pending = await one(env, 'SELECT name FROM stops WHERE driver_id = ? AND day = ? AND seq < ? AND done_at IS NULL', me.id, s.day, s.seq);
+  if (pending) bad(`ส่งของที่ ${pending.name} ให้เสร็จก่อน`);
+  const lat = num(body.lat), lng = num(body.lng), d = distM(lat, lng, s.lat, s.lng);
+  await run(env, 'UPDATE stops SET arr_at = ?, arr_lat = ?, arr_lng = ?, arr_dist = ? WHERE id = ?', Date.now(), lat, lng, d, s.id);
+  const c = cfg(env);
+  return json({ ok: true, message: d === null ? `เช็คอินถึง ${s.name} แล้ว` : d <= c.stopR ? `เช็คอินถึง ${s.name} · อยู่ในรัศมี ${d} ม.` : `เช็คอินแล้ว แต่ห่างจุดส่ง ${d} ม. ระบบติดธงให้ผู้จัดการ` });
+};
+A.stopDone = async ({ env, me, params, body }) => {
+  const s = await ownStop(env, me, params[0]);
+  if (!s.arr_at) bad('เช็คอินถึงจุดก่อน'); if (s.done_at) bad('ส่งของจุดนี้แล้ว');
+  if (!body.photo) bad('ถ่ายรูปใบส่งของที่ลูกค้าลงนามก่อน');
+  const key = await putPhoto(env, 'delivery', me.id, body.photo);
+  const now = Date.now();
+  await run(env, 'UPDATE stops SET done_at = ?, photo_key = ? WHERE id = ?', now, key, s.id);
+  return json({ ok: true, message: `ส่งของ ${s.doc_no || s.name} เสร็จ ${min2hm(minOf(now))} น.` });
+};
+A.ot = async ({ env, me }) => {
+  const rows = me.role === 'manager'
+    ? await all(env, `SELECT o.*, e.name FROM ot_requests o JOIN employees e ON e.id = o.driver_id
+        WHERE o.status = 'pending' OR o.decided_at > ? ORDER BY o.status = 'pending' DESC, o.day DESC LIMIT 60`, Date.now() - 14 * DAY_MS)
+    : await all(env, 'SELECT o.*, ? AS name FROM ot_requests o WHERE driver_id = ? ORDER BY day DESC LIMIT 30', me.name, me.id);
+  return json({ ot: rows.map((o) => ({ ...o, flags: JSON.parse(o.flags || '[]') })) });
+};
+A.decideOT = async (ctx) => {
+  const { env, me, params, body } = ctx;
+  const st = body.status === 'approved' ? 'approved' : 'rejected';
+  const r = await run(env, "UPDATE ot_requests SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", st, me.id, Date.now(), +params[0]);
+  const o = r.meta.changes ? await one(env, 'SELECT driver_id, day, cert_min FROM ot_requests WHERE id = ?', +params[0]) : null;
+  if (o) later(ctx, notify(env, [o.driver_id], { title: st === 'approved' ? 'OT อนุมัติแล้ว' : 'OT ไม่ได้รับอนุมัติ', body: `วันที่ ${fDay(o.day)}${st === 'approved' ? ' · ' + durTH(o.cert_min) : ''}`, url: '/#route' }));
+  return json({ ok: true });
+};
+
+// ---------- sales: contacts, visits, daily report ----------
+A.contacts = async ({ env, url }) => {
+  const t = url.searchParams.get('type'), q = '%' + str(url.searchParams.get('q'), 60) + '%';
+  const rows = await all(env, `SELECT c.*, e.name AS owner FROM contacts c LEFT JOIN employees e ON e.id = c.owner_id
+    WHERE (? IS NULL OR c.org_type = ?) AND (c.org || ' ' || IFNULL(c.dept,'') || ' ' || c.first_name || ' ' || IFNULL(c.last_name,'') || ' ' || IFNULL(c.phone,'')) LIKE ?
+    ORDER BY c.last_visit DESC NULLS LAST, c.id DESC LIMIT 300`, ORG_TYPES.includes(t) ? t : null, ORG_TYPES.includes(t) ? t : null, q);
+  const counts = await all(env, 'SELECT org_type, COUNT(*) AS n FROM contacts GROUP BY org_type');
+  return json({ contacts: rows, counts: Object.fromEntries(counts.map((r) => [r.org_type, r.n])) });
+};
+A.transferContacts = async ({ env, body }) => {
+  const to = await one(env, "SELECT id FROM employees WHERE id = ? AND role = 'sales' AND active = 1", +body.to_id);
+  if (!to) bad('เลือก Sales ผู้รับโอน');
+  const r = await run(env, 'UPDATE contacts SET owner_id = ? WHERE owner_id = ?', to.id, +body.from_id);
+  return json({ ok: true, moved: r.meta.changes });
+};
+A.visits = async ({ env, me, url }) => {
+  const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : dayOf(Date.now());
+  const rows = me.role === 'manager'
+    ? await all(env, 'SELECT v.*, e.name AS sales FROM visits v JOIN employees e ON e.id = v.sales_id WHERE v.day = ? ORDER BY v.at', day)
+    : await all(env, 'SELECT * FROM visits WHERE sales_id = ? AND day = ? ORDER BY at', me.id, day);
+  const rep = await one(env, "SELECT at FROM reports WHERE employee_id = ? AND day = ? AND type = 'daily'", me.id, day);
+  return json({ day, visits: rows, reportAt: rep?.at || null });
+};
+A.addVisit = async (ctx) => {
+  const { env, me, body } = ctx;
+  const type = ORG_TYPES.includes(body.org_type) ? body.org_type : bad('เลือกประเภทหน่วยงาน');
+  const org = str(body.org, 120), fn = str(body.first_name, 60), ln = str(body.last_name, 60), phone = str(body.phone, 30), dept = str(body.dept, 80);
+  if (!org || !fn || !phone) bad('กรอกหน่วยงาน ชื่อ และเบอร์โทรให้ครบ');
+  const result = RESULTS.includes(body.result) ? body.result : 'สนใจ', topic = str(body.topic, 300);
+  const now = Date.now(), day = dayOf(now);
+  let c = await one(env, "SELECT * FROM contacts WHERE org = ? AND first_name = ? AND IFNULL(last_name,'') = ?", org, fn, ln);
+  if (c) await run(env, 'UPDATE contacts SET org_type = ?, dept = ?, phone = ?, last_visit = ?, owner_id = IFNULL(owner_id, ?) WHERE id = ?', type, dept, phone, now, me.id, c.id);
+  else {
+    const r = await run(env, 'INSERT INTO contacts (org_type, org, dept, first_name, last_name, phone, owner_id, last_visit, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      type, org, dept, fn, ln, phone, me.id, now, now);
+    c = { id: r.meta.last_row_id };
+  }
+  await run(env, 'INSERT INTO visits (sales_id, contact_id, at, day, org_type, org, dept, person, topic, result, lat, lng) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    me.id, c.id, now, day, type, org, dept, `${fn} ${ln}`.trim(), topic, result, num(body.lat), num(body.lng));
+  let quote = null;
+  if (result === 'ขอใบเสนอราคา') {
+    quote = await newQuote(env, me.id, c.id, type, `${org}${dept ? ' · ' + dept : ''}`, topic || 'ตามที่คุยกับลูกค้า', 'ภายในวันนี้');
+    later(ctx, quoteAlert(env, quote, me.name, org));
+  }
+  return json({ ok: true, message: quote ? `เช็คอินแล้ว · ส่งคำขอใบเสนอราคา ${quote} ถึง Office แล้ว` : 'บันทึกการเช็คอินแล้ว' });
+};
+async function visitSummary(env, empId, day) {
+  const v = await all(env, 'SELECT org_type, org, result FROM visits WHERE sales_id = ? AND day = ? ORDER BY at', empId, day);
+  const by = ORG_TYPES.map((t) => `${ORG_TH[t]} ${v.filter((x) => x.org_type === t).length}`).join(' · ');
+  return { count: v.length, byType: by, list: v.map((x) => `${x.org} (${x.result})`) };
+}
+A.dailyReport = async ({ env, me, body }) => {
+  const now = Date.now(), day = dayOf(now);
+  const s = await visitSummary(env, me.id, day);
+  await run(env, 'INSERT OR REPLACE INTO reports (employee_id, day, type, body, auto, at) VALUES (?,?,?,?,0,?)', me.id, day, 'daily', JSON.stringify({ ...s, note: str(body.note, 1000) }), now);
+  return json({ ok: true, message: 'ส่งรายงานประจำวันถึงผู้จัดการแล้ว' });
+};
+
+// ---------- quotes ----------
+async function quoteAlert(env, code, sales, org) {
+  return notify(env, await idsByRole(env, 'office'), { title: 'คำขอใบเสนอราคาใหม่', body: `${code} · ${org} (ขอโดย ${sales})`, url: '/#quotes' });
+}
+async function newQuote(env, salesId, contactId, type, customer, items, need) {
+  const r = await run(env, 'INSERT INTO quotes (sales_id, contact_id, org_type, customer, items, need, requested_at) VALUES (?,?,?,?,?,?,?)',
+    salesId, contactId, type, customer, items, need, Date.now());
+  const code = 'QR-' + (1000 + r.meta.last_row_id);
+  await run(env, 'UPDATE quotes SET code = ? WHERE id = ?', code, r.meta.last_row_id);
+  return code;
+}
+A.quotes = async ({ env, me, url }) => {
+  const f = url.searchParams.get('f') || 'open';
+  const cond = f === 'open' ? 'q.status < 3' : f === 'done' ? 'q.status = 3' : '1=1';
+  const mine = me.role === 'sales' ? 'AND q.sales_id = ' + me.id : '';
+  const rows = await all(env, `SELECT q.*, s.name AS sales, t.name AS taker, d.name AS sender FROM quotes q
+    JOIN employees s ON s.id = q.sales_id LEFT JOIN employees t ON t.id = q.taken_by LEFT JOIN employees d ON d.id = q.sent_by
+    WHERE ${cond} ${mine} ORDER BY q.requested_at DESC LIMIT 200`);
+  const kpi = await one(env, `SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over,
+    AVG(CASE WHEN sent_at IS NOT NULL AND requested_at > ? THEN sent_at - requested_at END) AS avg FROM quotes q WHERE 1=1 ${mine}`,
+  Date.now() - cfg(env).slaMs, Date.now() - 30 * DAY_MS);
+  return json({ quotes: rows, kpi, slaMs: cfg(env).slaMs });
+};
+A.addQuote = async (ctx) => {
+  const { env, me, body } = ctx;
+  const c = await one(env, 'SELECT * FROM contacts WHERE id = ?', +body.contact_id);
+  if (!c) bad('เลือกลูกค้า');
+  const items = str(body.items, 1000); if (!items) bad('ระบุรายการสินค้า');
+  const code = await newQuote(env, me.id, c.id, c.org_type, `${c.org}${c.dept ? ' · ' + c.dept : ''}`, items, str(body.need, 40) || 'ภายในวันนี้');
+  later(ctx, quoteAlert(env, code, me.name, c.org));
+  return json({ ok: true, message: `ส่งคำขอ ${code} แล้ว · เริ่มนับเวลา` });
+};
+A.takeQuote = async ({ env, me, params }) => {
+  const r = await run(env, 'UPDATE quotes SET status = 1, taken_by = ?, taken_at = ? WHERE id = ? AND status = 0', me.id, Date.now(), +params[0]);
+  if (!r.meta.changes) bad('มีคนรับเรื่องนี้แล้ว');
+  return json({ ok: true, message: 'รับเรื่องแล้ว' });
+};
+A.sendQuote = async (ctx) => {
+  const { env, me, params, body } = ctx;
+  const no = str(body.quote_no, 40); if (!no) bad('ใส่เลขที่ใบเสนอราคาก่อนส่ง');
+  const r = await run(env, 'UPDATE quotes SET status = 2, quote_no = ?, sent_by = ?, sent_at = ? WHERE id = ? AND status = 1', no, me.id, Date.now(), +params[0]);
+  if (!r.meta.changes) bad('สถานะเปลี่ยนไปแล้ว กรุณารีเฟรช');
+  const q = await one(env, 'SELECT sales_id, code, customer FROM quotes WHERE id = ?', +params[0]);
+  later(ctx, notify(env, [q.sales_id], { title: 'ใบเสนอราคาพร้อมแล้ว', body: `${no} · ${q.customer} — แตะเพื่อยืนยันรับ`, url: '/#quotes' }));
+  return json({ ok: true, message: `ส่ง ${no} ให้ Sales แล้ว` });
+};
+A.confirmQuote = async ({ env, me, params }) => {
+  const r = await run(env, 'UPDATE quotes SET status = 3, confirmed_at = ? WHERE id = ? AND status = 2 AND sales_id = ?', Date.now(), +params[0], me.id);
+  if (!r.meta.changes) bad('ยืนยันไม่ได้');
+  return json({ ok: true, message: 'ยืนยันรับใบเสนอราคาแล้ว · ปิดงาน' });
+};
+
+// ---------- workload ----------
+A.workload = async ({ env, me }) => {
+  const day = dayOf(Date.now());
+  const row = await one(env, 'SELECT * FROM workload WHERE employee_id = ? AND day = ?', me.id, day);
+  const hist = await all(env, 'SELECT day, counts FROM workload WHERE employee_id = ? AND day >= ? ORDER BY day', me.id, dayOf(Date.now() - 6 * DAY_MS));
+  return json({
+    day, counts: row ? JSON.parse(row.counts) : {}, sentAt: row?.sent_at || null,
+    history: hist.map((h) => ({ day: h.day, total: Object.values(JSON.parse(h.counts)).reduce((a, b) => a + b, 0) })),
+  });
+};
+function cleanCounts(c) { return Object.fromEntries(WL_KEYS.map((k) => [k, Math.max(0, Math.min(999, Math.floor(+c?.[k] || 0)))])); }
+A.saveWorkload = async ({ env, me, body }) => {
+  const day = dayOf(Date.now()), counts = JSON.stringify(cleanCounts(body.counts));
+  await run(env, 'INSERT INTO workload (employee_id, day, counts) VALUES (?,?,?) ON CONFLICT(employee_id, day) DO UPDATE SET counts = excluded.counts', me.id, day, counts);
+  return json({ ok: true });
+};
+A.sendWorkload = async ({ env, me, body }) => {
+  const now = Date.now(), day = dayOf(now), counts = cleanCounts(body.counts);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO workload (employee_id, day, counts, sent_at) VALUES (?,?,?,?) ON CONFLICT(employee_id, day) DO UPDATE SET counts = excluded.counts, sent_at = excluded.sent_at, auto = 0')
+      .bind(me.id, day, JSON.stringify(counts), now),
+    env.DB.prepare('INSERT OR REPLACE INTO reports (employee_id, day, type, body, auto, at) VALUES (?,?,?,?,0,?)').bind(me.id, day, 'wl', JSON.stringify({ counts }), now),
+  ]);
+  return json({ ok: true, message: 'ส่ง Workload ถึงผู้จัดการแล้ว' });
+};
+
+// ---------- leaves ----------
+A.leaves = async ({ env, me, url }) => {
+  const rows = me.role === 'manager' && url.searchParams.get('all')
+    ? await all(env, `SELECT l.*, e.name FROM leaves l JOIN employees e ON e.id = l.employee_id
+        WHERE l.status = 'pending' OR l.decided_at > ? ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 100`, Date.now() - 30 * DAY_MS)
+    : await all(env, 'SELECT * FROM leaves WHERE employee_id = ? ORDER BY created_at DESC LIMIT 50', me.id);
+  return json({ leaves: rows });
+};
+A.addLeave = async (ctx) => {
+  const { env, me, body } = ctx;
+  const c = cfg(env);
+  if (!LEAVE_BAL[body.type]) bad('เลือกประเภทการลา');
+  if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) bad('ตรวจสอบวันที่ลาอีกครั้ง');
+  const half = ['เต็มวัน', 'ครึ่งวันเช้า', 'ครึ่งวันบ่าย'].includes(body.half) ? body.half : 'เต็มวัน';
+  const to = half === 'เต็มวัน' ? body.to : body.from;
+  const days = half === 'เต็มวัน' ? workdaysBetween(body.from, to, c.workdays) : 0.5;
+  if (!days) bad('ช่วงวันที่เลือกไม่มีวันทำงาน');
+  const used = (await one(env, "SELECT IFNULL(SUM(days),0) AS d FROM leaves WHERE employee_id = ? AND type = ? AND status != 'rejected' AND substr(date_from,1,4) = ?", me.id, body.type, body.from.slice(0, 4))).d;
+  if (used + days > LEAVE_BAL[body.type]) bad(`${body.type}คงเหลือไม่พอ (เหลือ ${LEAVE_BAL[body.type] - used} วัน)`);
+  const key = body.photo ? await putPhoto(env, 'leave', me.id, body.photo) : null;
+  await run(env, 'INSERT INTO leaves (employee_id, type, date_from, date_to, half, days, reason, attach_key, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    me.id, body.type, body.from, to, half, days, str(body.reason, 500) || half, key, Date.now());
+  later(ctx, toManagers(env, { title: 'ใบลาใหม่', body: `${me.name} · ${body.type} ${days} วัน (${fDay(body.from)})`, url: '/#approve' }));
+  return json({ ok: true, message: 'ส่งใบลาถึงผู้จัดการแล้ว' });
+};
+A.decideLeave = async (ctx) => {
+  const { env, me, params, body } = ctx;
+  const st = body.status === 'approved' ? 'approved' : 'rejected';
+  const r = await run(env, "UPDATE leaves SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", st, me.id, Date.now(), +params[0]);
+  const l = r.meta.changes ? await one(env, 'SELECT employee_id, type, days, date_from FROM leaves WHERE id = ?', +params[0]) : null;
+  if (l) later(ctx, notify(env, [l.employee_id], { title: st === 'approved' ? 'ใบลาได้รับอนุมัติ' : 'ใบลาไม่ได้รับอนุมัติ', body: `${l.type} ${l.days} วัน (${fDay(l.date_from)})`, url: '/#leave' }));
+  return json({ ok: true });
+};
+
+// ---------- audits, photos, devices ----------
+A.audits = async ({ env }) => {
+  const rows = await all(env, `SELECT a.*, e.name FROM audits a JOIN employees e ON e.id = a.employee_id
+    WHERE a.status = 'pending' OR a.reviewed_at > ? ORDER BY a.status = 'pending' DESC, a.at DESC LIMIT 60`, Date.now() - 7 * DAY_MS);
+  return json({ audits: rows });
+};
+A.decideAudit = async ({ env, me, params, body }) => {
+  const st = body.status === 'ok' ? 'ok' : 'bad';
+  await run(env, 'UPDATE audits SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', st, me.id, Date.now(), +params[0]);
+  return json({ ok: true });
+};
+A.photo = async ({ env, me, params }) => {
+  const key = decodeURIComponent(params[0]);
+  if (!/^(selfie|delivery|leave)\/\d{4}-\d{2}-\d{2}\/\d+-[\w-]+\.(jpg|png|webp)$/.test(key)) bad('key');
+  const owner = +key.split('/')[2].split('-')[0];
+  if (me.role !== 'manager' && owner !== me.id) throw new HttpError(403, 'ไม่มีสิทธิ์ดูรูปนี้');
+  const o = await env.PHOTOS.get(key);
+  if (!o) throw new HttpError(404, 'ไม่พบรูป (อาจถูกลบตามระยะเวลาเก็บข้อมูล)');
+  return new Response(o.body, { headers: { 'content-type': o.httpMetadata?.contentType || 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+};
+A.requestDevice = async (ctx) => {
+  const { env, me, body } = ctx;
+  if (await one(env, "SELECT 1 FROM device_requests WHERE employee_id = ? AND status = 'pending'", me.id)) bad('ส่งคำขอไปแล้ว รอผู้จัดการอนุมัติ');
+  await run(env, 'INSERT INTO device_requests (employee_id, note, created_at) VALUES (?,?,?)', me.id, str(body.note, 200), Date.now());
+  later(ctx, toManagers(env, { title: 'คำขอเปลี่ยนเครื่อง', body: `${me.name} ขอเปลี่ยนเครื่องที่ใช้สแกน`, url: '/#approve' }));
+  return json({ ok: true, message: 'ส่งคำขอเปลี่ยนเครื่องถึงผู้จัดการแล้ว' });
+};
+A.deviceRequests = async ({ env }) => {
+  const rows = await all(env, `SELECT d.*, e.name, c.device_label FROM device_requests d JOIN employees e ON e.id = d.employee_id
+    LEFT JOIN credentials c ON c.employee_id = d.employee_id AND c.revoked = 0 WHERE d.status = 'pending' ORDER BY d.created_at`);
+  return json({ requests: rows });
+};
+async function issueInvite(env, empId) {
+  const code = inviteCode();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE employees SET invite_code = ?, invite_expires = ? WHERE id = ?').bind(code, Date.now() + 7 * DAY_MS, empId),
+    env.DB.prepare('UPDATE credentials SET revoked = 1 WHERE employee_id = ?').bind(empId),
+    env.DB.prepare('DELETE FROM sessions WHERE employee_id = ?').bind(empId),
+  ]);
+  return code;
+}
+A.decideDevice = async ({ env, params, body }) => {
+  const d = await one(env, "SELECT * FROM device_requests WHERE id = ? AND status = 'pending'", +params[0]);
+  if (!d) bad('ไม่พบคำขอ');
+  if (body.status !== 'approved') { await run(env, "UPDATE device_requests SET status = 'rejected', decided_at = ? WHERE id = ?", Date.now(), d.id); return json({ ok: true }); }
+  const code = await issueInvite(env, d.employee_id);
+  await run(env, "UPDATE device_requests SET status = 'approved', decided_at = ? WHERE id = ?", Date.now(), d.id);
+  return json({ ok: true, code });
+};
+
+// ---------- employees (manager) ----------
+A.employees = async ({ env }) => {
+  const rows = await all(env, `SELECT e.id, e.name, e.role, e.position, e.phone, e.active, e.invite_code, e.invite_expires,
+    c.device_label, c.created_at AS device_since, c.last_used FROM employees e
+    LEFT JOIN credentials c ON c.employee_id = e.id AND c.revoked = 0 ORDER BY e.active DESC, e.role, e.name`);
+  return json({ employees: rows.map((r) => ({ ...r, invite_code: r.invite_expires > Date.now() ? r.invite_code : null })) });
+};
+A.addEmployee = async ({ env, body }) => {
+  const name = str(body.name, 80); if (!name) bad('ใส่ชื่อพนักงาน');
+  if (!STEPS[body.role]) bad('เลือกตำแหน่ง');
+  const code = inviteCode();
+  await run(env, 'INSERT INTO employees (name, role, position, phone, invite_code, invite_expires, created_at) VALUES (?,?,?,?,?,?,?)',
+    name, body.role, str(body.position, 80), str(body.phone, 30), code, Date.now() + 7 * DAY_MS, Date.now());
+  return json({ ok: true, code });
+};
+A.reinvite = async ({ env, params }) => json({ ok: true, code: await issueInvite(env, +params[0]) });
+A.setActive = async ({ env, me, params, body }) => {
+  if (+params[0] === me.id) bad('ปิดบัญชีตัวเองไม่ได้');
+  await run(env, 'UPDATE employees SET active = ? WHERE id = ?', body.active ? 1 : 0, +params[0]);
+  if (!body.active) await run(env, 'DELETE FROM sessions WHERE employee_id = ?', +params[0]);
+  return json({ ok: true });
+};
+
+// ---------- manager dashboard & reports ----------
+A.dashboard = async ({ env }) => {
+  const c = cfg(env), now = Date.now(), day = dayOf(now), nowMin = minOf(now);
+  const emps = await all(env, "SELECT id, name, role, position FROM employees WHERE active = 1 AND role != 'manager' ORDER BY role, name");
+  const p = await all(env, 'SELECT employee_id, kind, at, in_zone FROM punches WHERE day = ?', day);
+  const lv = await all(env, "SELECT employee_id FROM leaves WHERE status = 'approved' AND date_from <= ? AND date_to >= ?", day, day);
+  const rows = emps.map((e) => {
+    const mine = p.filter((x) => x.employee_id === e.id), pin = mine.find((x) => x.kind === 'in'), pout = mine.find((x) => x.kind === 'out');
+    let st, cls;
+    if (lv.some((l) => l.employee_id === e.id)) { st = 'ลา'; cls = 'c-info'; }
+    else if (!pin) { st = nowMin > c.start ? 'ยังไม่ลงเวลา' : 'รอเข้างาน'; cls = 'c-bad'; }
+    else if (minOf(pin.at) > c.start) { st = `มาสาย ${minOf(pin.at) - c.start} นาที`; cls = 'c-warn'; }
+    else { st = pout ? 'ออกงานแล้ว' : e.role === 'driver' ? 'ปฏิบัติงานนอกสถานที่' : 'ตรงเวลา'; cls = 'c-ok'; }
+    return { ...e, in: pin?.at || null, out: pout?.at || null, inZone: pin?.in_zone, status: st, cls };
+  });
+  const q = await one(env, 'SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over FROM quotes', now - c.slaMs);
+  const pend = await one(env, `SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending') AS ot,
+    (SELECT COUNT(*) FROM leaves WHERE status='pending') AS leaves, (SELECT COUNT(*) FROM audits WHERE status='pending') AS audits,
+    (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS devices`);
+  const flagged = (await all(env, "SELECT flags FROM ot_requests WHERE status='pending'")).filter((o) => JSON.parse(o.flags || '[]').length).length;
+  const wl = await all(env, "SELECT body FROM reports WHERE day = ? AND type = 'wl'", day);
+  const sum = Object.fromEntries(WL_KEYS.map((k) => [k, 0]));
+  for (const r of wl) { const cc = JSON.parse(r.body).counts || {}; for (const k of WL_KEYS) sum[k] += cc[k] || 0; }
+  const vis = await all(env, 'SELECT org_type, COUNT(*) AS n FROM visits WHERE day = ? GROUP BY org_type', day);
+  return json({ day, rows, quotes: q, pending: { ...pend, otFlagged: flagged }, workload: sum, wlReports: wl.length, visits: Object.fromEntries(vis.map((v) => [v.org_type, v.n])) });
+};
+A.reports = async ({ env }) => {
+  const rows = await all(env, `SELECT r.*, e.name FROM reports r JOIN employees e ON e.id = r.employee_id WHERE r.day >= ? ORDER BY r.at DESC LIMIT 200`, dayOf(Date.now() - 6 * DAY_MS));
+  return json({ reports: rows.map((r) => ({ ...r, body: JSON.parse(r.body) })) });
+};
+A.people = async ({ env, url }) => {
+  const role = url.searchParams.get('role');
+  return json({ people: await all(env, 'SELECT id, name, role FROM employees WHERE active = 1 AND (? IS NULL OR role = ?) ORDER BY name', role || null, role || null) });
+};
+
+// ---------- cron 17:00 ----------
+async function daily(env) {
+  const c = cfg(env), now = Date.now(), day = dayOf(now);
+  if (c.workdays.includes(new Date(now + BKK).getUTCDay())) {
+    for (const e of await all(env, "SELECT id FROM employees WHERE active = 1 AND role = 'office'")) {
+      if (await one(env, "SELECT 1 FROM reports WHERE employee_id = ? AND day = ? AND type = 'wl'", e.id, day)) continue;
+      const w = await one(env, 'SELECT counts FROM workload WHERE employee_id = ? AND day = ?', e.id, day);
+      const counts = cleanCounts(w ? JSON.parse(w.counts) : {});
+      await run(env, 'INSERT OR REPLACE INTO reports (employee_id, day, type, body, auto, at) VALUES (?,?,?,?,1,?)', e.id, day, 'wl', JSON.stringify({ counts, missing: !w }), now);
+      if (w) await run(env, 'UPDATE workload SET sent_at = ?, auto = 1 WHERE employee_id = ? AND day = ?', now, e.id, day);
+    }
+    for (const e of await all(env, "SELECT id FROM employees WHERE active = 1 AND role = 'sales'")) {
+      if (await one(env, "SELECT 1 FROM reports WHERE employee_id = ? AND day = ? AND type = 'daily'", e.id, day)) continue;
+      const s = await visitSummary(env, e.id, day);
+      await run(env, 'INSERT INTO reports (employee_id, day, type, body, auto, at) VALUES (?,?,?,?,1,?)', e.id, day, 'daily', JSON.stringify({ ...s, note: '' }), now);
+    }
+  }
+  // ลบเซลฟี่เกินระยะเวลาเก็บ (PDPA) และข้อมูลชั่วคราว
+  const cutoff = dayOf(now - c.retention * DAY_MS);
+  let cursor;
+  do {
+    const l = await env.PHOTOS.list({ prefix: 'selfie/', cursor, limit: 1000 });
+    const old = l.objects.map((o) => o.key).filter((k) => k.split('/')[1] < cutoff);
+    if (old.length) await env.PHOTOS.delete(old);
+    cursor = l.truncated ? l.cursor : undefined;
+  } while (cursor);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE audits SET photo_key = NULL WHERE photo_key < ?').bind('selfie/' + cutoff),
+    env.DB.prepare('UPDATE punches SET selfie_key = NULL WHERE selfie_key < ?').bind('selfie/' + cutoff),
+    env.DB.prepare('DELETE FROM challenges WHERE expires < ?').bind(now),
+    env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now),
+  ]);
+}
+
+// ---------- notifications (in-app + Web Push) ----------
+const fDay = (d) => { const [, m, dd] = d.split('-').map(Number); return `${dd}/${m}`; };
+async function idsByRole(env, ...roles) {
+  return (await all(env, `SELECT id FROM employees WHERE active = 1 AND role IN (${roles.map(() => '?').join(',')})`, ...roles)).map((r) => r.id);
+}
+async function notify(env, ids, msg) {
+  const fresh = [];
+  for (const id of [...new Set(ids)]) {
+    const r = await run(env, 'INSERT OR IGNORE INTO notifications (employee_id, title, body, url, tag, at) VALUES (?,?,?,?,?,?)',
+      id, msg.title, msg.body || '', msg.url || '/', msg.tag || null, Date.now());
+    if (r.meta.changes) fresh.push(id);
+  }
+  if (fresh.length) await pushTo(env, fresh, msg);
+  return fresh.length;
+}
+// กุญแจ Web Push: ใช้ค่าจาก secret ถ้ามี ไม่เช่นนั้นสร้างอัตโนมัติครั้งแรกแล้วเก็บใน D1
+let vapidCache = null;
+async function getVapid(env) {
+  if (vapidCache) return vapidCache;
+  if (env.VAPID_PRIVATE_JWK && env.VAPID_PUBLIC_KEY) return (vapidCache = { privateJwk: env.VAPID_PRIVATE_JWK, publicKey: env.VAPID_PUBLIC_KEY });
+  let row = await one(env, "SELECT value FROM settings WHERE key = 'vapid'");
+  if (!row) {
+    await run(env, "INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid', ?)", JSON.stringify(await generateVapid()));
+    row = await one(env, "SELECT value FROM settings WHERE key = 'vapid'");
+  }
+  return (vapidCache = JSON.parse(row.value));
+}
+async function pushTo(env, ids, msg) {
+  if (!ids.length) return;
+  const vapid = await getVapid(env);
+  const subs = await all(env, `SELECT * FROM push_subscriptions WHERE employee_id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  await Promise.all(subs.map(async (s) => {
+    let st = 0;
+    try { st = await sendPush(s, { title: msg.title, body: msg.body || '', url: msg.url || '/', tag: msg.tag || undefined }, { jwk: vapid.privateJwk, subject: env.VAPID_SUBJECT || 'mailto:admin@example.com' }); } catch (e) { console.error('push', e); }
+    if (st === 404 || st === 410) await run(env, 'DELETE FROM push_subscriptions WHERE id = ?', s.id);
+    else if (st >= 200 && st < 300) await run(env, 'UPDATE push_subscriptions SET last_ok = ?, fails = 0 WHERE id = ?', Date.now(), s.id);
+    else await run(env, 'UPDATE push_subscriptions SET fails = fails + 1 WHERE id = ?', s.id);
+  }));
+}
+const later = (ctx, p) => ctx.exec.waitUntil(p.catch((e) => console.error('notify', e)));
+const toManagers = async (env, msg) => notify(env, await idsByRole(env, 'manager'), msg);
+
+A.subscribe = async ({ env, me, body }) => {
+  const ep = str(body.endpoint, 1000), p = str(body.keys?.p256dh, 200), a = str(body.keys?.auth, 100);
+  const okUrl = /^https:\/\//.test(ep) || (env.DEV_PUSH === '1' && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(ep));
+  if (!okUrl || !p || !a) bad('ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
+  await run(env, `INSERT INTO push_subscriptions (employee_id, endpoint, p256dh, auth, device, created_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(endpoint) DO UPDATE SET employee_id = excluded.employee_id, p256dh = excluded.p256dh, auth = excluded.auth, device = excluded.device, fails = 0`,
+  me.id, ep, p, a, str(body.device, 60), Date.now());
+  return json({ ok: true });
+};
+A.unsubscribe = async ({ env, me, body }) => {
+  await run(env, 'DELETE FROM push_subscriptions WHERE endpoint = ? AND employee_id = ?', str(body.endpoint, 1000), me.id);
+  return json({ ok: true });
+};
+A.pushTest = async ({ env, me }) => {
+  const n = (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ?', me.id)).n;
+  if (!n) bad('เครื่องนี้ยังไม่ได้เปิดการแจ้งเตือน');
+  await notify(env, [me.id], { title: 'ทดสอบการแจ้งเตือน', body: `สวัสดีคุณ${me.name.split(' ')[0]} การแจ้งเตือนของ LBP Workforce ใช้งานได้แล้ว`, url: '/' });
+  return json({ ok: true, message: 'ส่งแจ้งเตือนทดสอบแล้ว' });
+};
+A.notifications = async ({ env, me }) => {
+  const rows = await all(env, 'SELECT id, title, body, url, at, read_at FROM notifications WHERE employee_id = ? ORDER BY at DESC LIMIT 50', me.id);
+  return json({ notifications: rows });
+};
+A.readNotifications = async ({ env, me }) => {
+  await run(env, 'UPDATE notifications SET read_at = ? WHERE employee_id = ? AND read_at IS NULL', Date.now(), me.id);
+  return json({ ok: true });
+};
+
+// ---------- งานตั้งเวลา (cron ทุก 5 นาที) ----------
+async function once(env, name, day) {
+  return (await run(env, 'INSERT OR IGNORE INTO jobs (name, day, at) VALUES (?,?,?)', name, day, Date.now())).meta.changes > 0;
+}
+async function cronTick(env, now = Date.now()) {
+  const c = cfg(env), day = dayOf(now), m = minOf(now);
+  const workday = c.workdays.includes(new Date(now + BKK).getUTCDay());
+  const done = [];
+  if (workday && m >= c.start + 5 && m < c.start + 120 && (await once(env, 'remind-in', day))) {
+    const rows = await all(env, `SELECT e.id FROM employees e WHERE e.active = 1 AND e.role != 'manager'
+      AND NOT EXISTS (SELECT 1 FROM punches p WHERE p.employee_id = e.id AND p.day = ? AND p.kind = 'in')
+      AND NOT EXISTS (SELECT 1 FROM leaves l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.date_from <= ? AND l.date_to >= ?)
+      AND EXISTS (SELECT 1 FROM credentials c WHERE c.employee_id = e.id AND c.revoked = 0)`, day, day, day);
+    await notify(env, rows.map((r) => r.id), { title: 'ยังไม่สแกนเข้างาน', body: `เลยเวลา ${min2hm(c.start)} แล้ว แตะเพื่อสแกนเข้างาน`, url: '/#clock', tag: 'remind-in-' + day });
+    done.push('remind-in:' + rows.length);
+  }
+  // พักเที่ยงเกินเวลา
+  const brk = await all(env, `SELECT p.employee_id FROM punches p WHERE p.day = ? AND p.kind = 'brk' AND p.at < ?
+    AND NOT EXISTS (SELECT 1 FROM punches b WHERE b.employee_id = p.employee_id AND b.day = p.day AND b.kind = 'back')`, day, now - c.lunch * 60e3);
+  for (const r of brk) await notify(env, [r.employee_id], { title: 'พักเที่ยงครบเวลาแล้ว', body: `ครบ ${c.lunch} นาที อย่าลืมสแกนกลับเข้างาน`, url: '/#clock', tag: 'lunch-' + day });
+  // ใบเสนอราคาใกล้ / เกินเวลา
+  const qs = await all(env, 'SELECT id, code, customer, requested_at FROM quotes WHERE status < 2 AND requested_at < ?', now - c.slaMs * 0.75);
+  if (qs.length) {
+    const office = await idsByRole(env, 'office'), mgr = await idsByRole(env, 'manager');
+    for (const q of qs) {
+      await notify(env, office, { title: 'ใบเสนอราคาใกล้เกินเวลา', body: `${q.code} · ${q.customer}`, url: '/#quotes', tag: 'qsla-' + q.id });
+      if (now - q.requested_at > c.slaMs) await notify(env, mgr, { title: 'ใบเสนอราคาเกินเวลา', body: `${q.code} · ${q.customer} รอมาแล้วเกิน ${c.slaMs / 3600e3} ชม.`, url: '/#quotes', tag: 'qover-' + q.id });
+    }
+  }
+  if (m >= c.end && (await once(env, 'daily', day))) { await daily(env); done.push('daily'); }
+  if (workday && m >= c.end + 30 && m < c.end + 180 && (await once(env, 'remind-out', day))) {
+    const rows = await all(env, `SELECT DISTINCT p.employee_id FROM punches p WHERE p.day = ? AND p.kind = 'in'
+      AND NOT EXISTS (SELECT 1 FROM punches o WHERE o.employee_id = p.employee_id AND o.day = p.day AND o.kind = 'out')`, day);
+    await notify(env, rows.map((r) => r.employee_id), { title: 'ยังไม่สแกนออกงาน', body: 'ถ้าเลิกงานแล้ว แตะเพื่อสแกนออกงาน', url: '/#clock', tag: 'remind-out-' + day });
+    done.push('remind-out:' + rows.length);
+  }
+  return done;
+}
+
+// ---------- router ----------
+const M = ['manager'], STAFF = ['office', 'manager'];
+const routes = [
+  ['GET', /^\/api\/setup$/, A.setupStatus, false],
+  ['POST', /^\/api\/setup$/, A.setup, false],
+  ['POST', /^\/api\/auth\/invite$/, A.inviteOptions, false],
+  ['POST', /^\/api\/auth\/register$/, A.register, false],
+  ['POST', /^\/api\/auth\/login-options$/, A.loginOptions, false],
+  ['POST', /^\/api\/auth\/login$/, A.login, false],
+  ['POST', /^\/api\/auth\/logout$/, A.logout, false],
+  ['GET', /^\/api\/me$/, A.me, true],
+  ['GET', /^\/api\/stats$/, A.stats, true],
+  ['POST', /^\/api\/punch\/options$/, A.punchOptions, true],
+  ['POST', /^\/api\/punch$/, A.punch, true],
+  ['GET', /^\/api\/stops$/, A.stops, ['driver', 'manager']],
+  ['POST', /^\/api\/stops$/, A.addStop, M],
+  ['POST', /^\/api\/stops\/(\d+)\/delete$/, A.delStop, M],
+  ['POST', /^\/api\/stops\/(\d+)\/arrive$/, A.arrive, ['driver']],
+  ['POST', /^\/api\/stops\/(\d+)\/done$/, A.stopDone, ['driver']],
+  ['GET', /^\/api\/ot$/, A.ot, ['driver', 'manager']],
+  ['POST', /^\/api\/ot\/(\d+)\/decide$/, A.decideOT, M],
+  ['GET', /^\/api\/contacts$/, A.contacts, ['sales', 'office', 'manager']],
+  ['POST', /^\/api\/contacts\/transfer$/, A.transferContacts, M],
+  ['GET', /^\/api\/visits$/, A.visits, ['sales', 'manager']],
+  ['POST', /^\/api\/visits$/, A.addVisit, ['sales']],
+  ['POST', /^\/api\/reports\/daily$/, A.dailyReport, ['sales']],
+  ['GET', /^\/api\/quotes$/, A.quotes, ['sales', 'office', 'manager']],
+  ['POST', /^\/api\/quotes$/, A.addQuote, ['sales']],
+  ['POST', /^\/api\/quotes\/(\d+)\/take$/, A.takeQuote, STAFF],
+  ['POST', /^\/api\/quotes\/(\d+)\/send$/, A.sendQuote, STAFF],
+  ['POST', /^\/api\/quotes\/(\d+)\/confirm$/, A.confirmQuote, ['sales']],
+  ['GET', /^\/api\/workload$/, A.workload, ['office']],
+  ['POST', /^\/api\/workload$/, A.saveWorkload, ['office']],
+  ['POST', /^\/api\/workload\/send$/, A.sendWorkload, ['office']],
+  ['GET', /^\/api\/leaves$/, A.leaves, true],
+  ['POST', /^\/api\/leaves$/, A.addLeave, ['office', 'driver', 'sales']],
+  ['POST', /^\/api\/leaves\/(\d+)\/decide$/, A.decideLeave, M],
+  ['GET', /^\/api\/audits$/, A.audits, M],
+  ['POST', /^\/api\/audits\/(\d+)\/decide$/, A.decideAudit, M],
+  ['GET', /^\/api\/photo\/(.+)$/, A.photo, true],
+  ['POST', /^\/api\/device-requests$/, A.requestDevice, ['office', 'driver', 'sales']],
+  ['GET', /^\/api\/device-requests$/, A.deviceRequests, M],
+  ['POST', /^\/api\/device-requests\/(\d+)\/decide$/, A.decideDevice, M],
+  ['GET', /^\/api\/employees$/, A.employees, M],
+  ['POST', /^\/api\/employees$/, A.addEmployee, M],
+  ['POST', /^\/api\/employees\/(\d+)\/invite$/, A.reinvite, M],
+  ['POST', /^\/api\/employees\/(\d+)\/active$/, A.setActive, M],
+  ['GET', /^\/api\/people$/, A.people, true],
+  ['POST', /^\/api\/push\/subscribe$/, A.subscribe, true],
+  ['POST', /^\/api\/push\/unsubscribe$/, A.unsubscribe, true],
+  ['POST', /^\/api\/push\/test$/, A.pushTest, true],
+  ['GET', /^\/api\/notifications$/, A.notifications, true],
+  ['POST', /^\/api\/notifications\/read$/, A.readNotifications, true],
+  ['GET', /^\/api\/dashboard$/, A.dashboard, M],
+  ['GET', /^\/api\/reports$/, A.reports, M],
+];
+
+export default {
+  async fetch(req, env, exec) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    try {
+      if (req.method !== 'GET') {
+        const o = req.headers.get('origin');
+        if (!o || o !== url.origin) throw new HttpError(403, 'คำขอไม่ได้มาจากหน้าเว็บของระบบ');
+      }
+      for (const [method, re, handler, roles] of routes) {
+        if (method !== req.method) continue;
+        const mt = url.pathname.match(re);
+        if (!mt) continue;
+        const ctx = { req, env, exec, url, params: mt.slice(1), body: {} };
+        if (req.method !== 'GET') {
+          if (+(req.headers.get('content-length') || 0) > 4_000_000) throw new HttpError(413, 'ข้อมูลใหญ่เกินไป');
+          ctx.body = await req.json().catch(() => ({})) || {};
+        }
+        if (roles !== false) {
+          ctx.me = await auth(req, env);
+          if (!ctx.me) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
+          if (Array.isArray(roles) && !roles.includes(ctx.me.role)) throw new HttpError(403, 'ไม่มีสิทธิ์ใช้งานส่วนนี้');
+        }
+        return await handler(ctx);
+      }
+      throw new HttpError(404, 'ไม่พบ API');
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      console.error(e);
+      return json({ error: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่' }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) { ctx.waitUntil(cronTick(env, event.scheduledTime || Date.now())); },
+};

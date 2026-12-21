@@ -1,0 +1,41 @@
+{
+  // LBP Workforce — Cloudflare Worker + D1 + R2 + Cron
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lbp-workforce",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // หน้าเว็บ (public/) เสิร์ฟเป็น static assets ฟรีไม่จำกัด — /api/* ส่งเข้า Worker
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+
+  // ฐานข้อมูล D1 — ปุ่ม Deploy to Cloudflare สร้างให้และแทนค่า database_id อัตโนมัติ
+  "d1_databases": [
+    { "binding": "DB", "database_name": "lbp-db", "database_id": "7c1f3a52-9d4e-4b8a-a2f1-5e6d0c3b9a17", "migrations_dir": "migrations" }
+  ],
+
+  // เก็บรูปเซลฟี่ / ใบส่งของ / เอกสารแนบใบลา
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "lbp-photos" }],
+
+  // ทุก 5 นาที: เตือนลืมสแกน 08:05 / 17:30, พักเที่ยงเกิน, ใบเสนอราคาใกล้เกินเวลา,
+  // 17:00 ส่ง workload / รายงาน Sales อัตโนมัติ และลบเซลฟี่เก่า (แต่ละงานทำวันละครั้ง)
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  "vars": {
+    "RP_NAME": "LBP Workforce",
+    "OFFICE_LAT": "13.7563",
+    "OFFICE_LNG": "100.5018",
+    "OFFICE_RADIUS_M": "150",
+    "STOP_RADIUS_M": "200",
+    "WORK_START": "08:00",
+    "WORK_END": "17:00",
+    "LUNCH_MIN": "60",
+    "WORKDAYS": "1,2,3,4,5",
+    "SELFIE_RATE": "0.2",
+    "QUOTE_SLA_HOURS": "4",
+    "SELFIE_RETENTION_DAYS": "90",
+    // Web Push: ระบบสร้างกุญแจให้อัตโนมัติครั้งแรกและเก็บใน D1
+    "VAPID_SUBJECT": "mailto:admin@example.com"
+  },
+  "observability": { "enabled": true }
+}

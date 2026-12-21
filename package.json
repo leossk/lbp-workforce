@@ -1,0 +1,30 @@
+{
+  "name": "lbp-workforce",
+  "version": "1.0.0",
+  "description": "ระบบลงเวลา งานขาย ใบเสนอราคา และการลา ของ LBP บน Cloudflare",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "backup": "wrangler d1 export DB --remote --output=backup.sql"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "private": true,
+  "type": "module",
+  "cloudflare": {
+    "label": "LBP Workforce",
+    "bindings": {
+      "SETUP_CODE": {
+        "description": "รหัสลับสำหรับตั้งค่าผู้จัดการคนแรก ตั้งเองอย่างน้อย 8 ตัวอักษร และจดไว้ (ใช้ครั้งเดียวตอนเปิดระบบครั้งแรก)"
+      }
+    }
+  }
+}
