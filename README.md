@@ -7,7 +7,7 @@
 |---|---|---|
 | หน้าเว็บ + API | Workers (static assets) | `public/` และ `src/index.js` |
 | ฐานข้อมูล | D1 | ตารางทั้งหมดอยู่ใน `migrations/0001_init.sql` |
-| รูปภาพ | R2 (สร้าง bucket `lbp-photos` เองครั้งแรก) | เซลฟี่สุ่มตรวจ รูปใบส่งของ เอกสารแนบใบลา |
+| รูปภาพ | D1 (ค่าเริ่มต้น ไม่ต้องผูกบัตร) หรือ R2 ถ้าต้องการพื้นที่มากขึ้น | เซลฟี่สุ่มตรวจ รูปใบส่งของ เอกสารแนบใบลา |
 | งานตั้งเวลา | Cron Triggers (ทุก 5 นาที) | เตือนลืมสแกน 08:05 / 17:30, พักเที่ยงเกิน, ใบเสนอราคาใกล้เกินเวลา, 17:00 ส่ง workload / รายงาน Sales และลบเซลฟี่เก่า |
 | แจ้งเตือน | Web Push (ฟรี ไม่จำกัดจำนวน) | ส่งจาก Worker โดยตรง ไม่ต้องใช้ LINE หรือบริการภายนอก |
 
@@ -40,13 +40,12 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/leossk/lbp-workforce)
 
-0. สร้างที่เก็บรูปก่อน: Cloudflare Dashboard → **R2 Object Storage** (ถ้าระบบขอให้เปิดใช้งาน ให้กดเปิด) → **Create bucket** → ชื่อ `lbp-photos` → **Create bucket**
 1. แตะปุ่ม **Deploy to Cloudflare** ด้านบน แล้วเข้าสู่ระบบ Cloudflare และ GitHub
 2. ที่ช่อง **SETUP_CODE** ตั้งรหัสลับเอง อย่างน้อย 8 ตัวอักษร และจดไว้
 3. กด **Create and deploy** ระบบจะสร้างฐานข้อมูล D1 ที่เก็บรูป R2 ตาราง และงานตั้งเวลาให้อัตโนมัติ รอ 2–3 นาที
 
 > **ถ้าเชื่อม repo ผ่านหน้า Workers โดยตรง:** ใช้ Deploy command `npx wrangler deploy` ได้เลย แล้วไปตั้ง **SETUP_CODE** เองที่ Settings → Variables and Secrets → Add → ประเภท **Secret**
-> **ถ้า deploy ขึ้น error เรื่อง R2:** เข้า Dashboard → R2 Object Storage → เปิดใช้งาน R2 หนึ่งครั้ง (แพ็กเกจฟรี) แล้วกด Retry build
+> **รูปภาพ:** ค่าเริ่มต้นเก็บใน D1 ซึ่ง D1 ฟรีได้ 500 MB ต่อฐานข้อมูล (รูปถูกย่อเหลือประมาณ 50–150 KB และเซลฟี่ลบอัตโนมัติหลัง 90 วัน) ถ้าวันหนึ่งพื้นที่ใกล้เต็ม ให้เปิดใช้ R2 (ต้องผูกบัตร แต่ฟรี 10 GB) สร้าง bucket `lbp-photos` แล้วเอา `//` หน้าบรรทัด `r2_buckets` ใน `wrangler.jsonc` ออก — รูปเก่าที่อยู่ใน D1 จะไม่ถูกย้ายไปด้วย
 4. เปิดลิงก์ `https://lbp-workforce.<ชื่อบัญชี>.workers.dev` ด้วยมือถือของผู้จัดการ
 5. ใส่ชื่อผู้จัดการกับ SETUP_CODE แล้วสแกน Face ID / ลายนิ้วมือ
 6. แก้พิกัดบริษัท (`OFFICE_LAT`, `OFFICE_LNG`) ที่ Cloudflare Dashboard → Workers → lbp-workforce → Settings → Variables and Secrets
@@ -79,7 +78,6 @@ npm run setup
 ```bash
 npm install
 npx wrangler login
-npx wrangler r2 bucket create lbp-photos
 npx wrangler deploy                   # สร้าง D1 ให้อัตโนมัติ
 npx wrangler secret put SETUP_CODE    # รหัสลับสำหรับตั้งค่าผู้จัดการคนแรก
 ```
@@ -161,6 +159,7 @@ wrangler.jsonc          ตั้งค่า Worker / D1 / R2 / Cron / ค่�
 migrations/0001_init.sql  โครงสร้างฐานข้อมูล
 migrations/0002_push.sql  ตารางแจ้งเตือน / Web Push
 migrations/0003_settings.sql  ค่าระบบ (กุญแจ Web Push สร้างอัตโนมัติ)
+migrations/0004_photos.sql  ที่เก็บรูปใน D1
 scripts/setup.mjs       สคริปต์ติดตั้งคำสั่งเดียว
 src/index.js            API ทั้งหมด + passkey + cron + แจ้งเตือน
 src/push.js             ส่ง Web Push (VAPID + เข้ารหัส aes128gcm ด้วย WebCrypto)

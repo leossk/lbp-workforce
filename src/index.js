@@ -9,9 +9,10 @@ import { sendPush, generateVapid } from './push.js';
 import m0001 from '../migrations/0001_init.sql';
 import m0002 from '../migrations/0002_push.sql';
 import m0003 from '../migrations/0003_settings.sql';
+import m0004 from '../migrations/0004_photos.sql';
 
 // สร้าง / อัปเดตตารางอัตโนมัติ (ไม่ต้องรันคำสั่ง migrations เอง) — ทุกคำสั่งเป็น IF NOT EXISTS จึงรันซ้ำได้
-const MIGRATIONS = [m0001, m0002, m0003];
+const MIGRATIONS = [m0001, m0002, m0003, m0004];
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) schemaReady = (async () => {
@@ -90,14 +91,35 @@ const all = async (env, sql, ...b) => (await env.DB.prepare(sql).bind(...b).all(
 const one = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).first();
 const run = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).run();
 
-async function putPhoto(env, prefix, ownerId, dataUrl, maxBytes = 2_500_000) {
+// ที่เก็บรูป: ใช้ R2 ถ้าเชื่อม binding PHOTOS ไว้ ไม่เช่นนั้นเก็บใน D1 (ตาราง photos)
+async function blobPut(env, key, bin, mime) {
+  if (env.PHOTOS) return env.PHOTOS.put(key, bin, { httpMetadata: { contentType: mime } });
+  return run(env, 'INSERT OR REPLACE INTO photos (key, mime, data, created_at) VALUES (?,?,?,?)', key, mime, bin, Date.now());
+}
+async function blobGet(env, key) {
+  if (env.PHOTOS) { const o = await env.PHOTOS.get(key); return o && { body: o.body, mime: o.httpMetadata?.contentType || 'image/jpeg' }; }
+  const r = await one(env, 'SELECT mime, data FROM photos WHERE key = ?', key);
+  return r && { body: new Uint8Array(r.data), mime: r.mime };
+}
+async function blobDeleteSelfiesBefore(env, cutoff) {
+  if (!env.PHOTOS) return run(env, "DELETE FROM photos WHERE key >= 'selfie/' AND key < ?", 'selfie/' + cutoff);
+  let cursor;
+  do {
+    const l = await env.PHOTOS.list({ prefix: 'selfie/', cursor, limit: 1000 });
+    const old = l.objects.map((o) => o.key).filter((k) => k.split('/')[1] < cutoff);
+    if (old.length) await env.PHOTOS.delete(old);
+    cursor = l.truncated ? l.cursor : undefined;
+  } while (cursor);
+}
+
+async function putPhoto(env, prefix, ownerId, dataUrl, maxBytes = 1_500_000) {
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
   if (!m) bad('รูปไม่ถูกต้อง');
   const bin = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
   if (bin.length > maxBytes) bad('รูปใหญ่เกินไป');
   const now = Date.now();
   const key = `${prefix}/${dayOf(now)}/${ownerId}-${now}-${rid(4)}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
-  await env.PHOTOS.put(key, bin, { httpMetadata: { contentType: 'image/' + m[1] } });
+  await blobPut(env, key, bin, 'image/' + m[1]);
   return key;
 }
 
@@ -604,9 +626,9 @@ A.photo = async ({ env, me, params }) => {
   if (!/^(selfie|delivery|leave)\/\d{4}-\d{2}-\d{2}\/\d+-[\w-]+\.(jpg|png|webp)$/.test(key)) bad('key');
   const owner = +key.split('/')[2].split('-')[0];
   if (me.role !== 'manager' && owner !== me.id) throw new HttpError(403, 'ไม่มีสิทธิ์ดูรูปนี้');
-  const o = await env.PHOTOS.get(key);
+  const o = await blobGet(env, key);
   if (!o) throw new HttpError(404, 'ไม่พบรูป (อาจถูกลบตามระยะเวลาเก็บข้อมูล)');
-  return new Response(o.body, { headers: { 'content-type': o.httpMetadata?.contentType || 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+  return new Response(o.body, { headers: { 'content-type': o.mime, 'cache-control': 'private, max-age=3600' } });
 };
 A.requestDevice = async (ctx) => {
   const { env, me, body } = ctx;
@@ -715,13 +737,7 @@ async function daily(env) {
   }
   // ลบเซลฟี่เกินระยะเวลาเก็บ (PDPA) และข้อมูลชั่วคราว
   const cutoff = dayOf(now - c.retention * DAY_MS);
-  let cursor;
-  do {
-    const l = await env.PHOTOS.list({ prefix: 'selfie/', cursor, limit: 1000 });
-    const old = l.objects.map((o) => o.key).filter((k) => k.split('/')[1] < cutoff);
-    if (old.length) await env.PHOTOS.delete(old);
-    cursor = l.truncated ? l.cursor : undefined;
-  } while (cursor);
+  await blobDeleteSelfiesBefore(env, cutoff);
   await env.DB.batch([
     env.DB.prepare('UPDATE audits SET photo_key = NULL WHERE photo_key < ?').bind('selfie/' + cutoff),
     env.DB.prepare('UPDATE punches SET selfie_key = NULL WHERE selfie_key < ?').bind('selfie/' + cutoff),

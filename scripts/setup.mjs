@@ -28,12 +28,7 @@ try { who = cap(`${WR} whoami`); } catch (e) { who = String(e.stdout || ''); }
 if (/not authenticated|You are not/i.test(who)) { live(`${WR} login`); }
 console.log('  ✓ เข้าสู่ระบบแล้ว');
 
-try { cap(`${WR} r2 bucket create lbp-photos`); console.log('  ✓ สร้างที่เก็บรูป R2 (lbp-photos)'); } catch (e) {
-  const msg = String(e.stderr || '') + String(e.stdout || '');
-  if (/already exists|10004/i.test(msg)) console.log('  ✓ มีที่เก็บรูป R2 แล้ว');
-  else fail('สร้าง R2 ไม่สำเร็จ — เปิดใช้ R2 ที่ Cloudflare Dashboard → R2 Object Storage แล้วรัน npm run setup อีกครั้ง\n' + msg);
-}
-console.log('  ฐานข้อมูล D1 จะถูกสร้างอัตโนมัติตอน deploy');
+console.log('  ฐานข้อมูล D1 จะถูกสร้างอัตโนมัติตอน deploy (รูปเก็บใน D1 ไม่ต้องใช้ R2)');
 
 step(2, 'ตั้งค่าบริษัท (กด Enter เพื่อใช้ค่าเดิม) — กุญแจ Web Push ระบบสร้างให้เองตอนเปิดใช้ครั้งแรก');
 const ll = await ask('พิกัดบริษัทจาก Google Maps (lat, lng)', `${getVar('OFFICE_LAT')}, ${getVar('OFFICE_LNG')}`);

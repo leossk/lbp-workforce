@@ -514,7 +514,7 @@ const Act = {
   async 'sv-leave'(b) {
     b.disabled = true;
     try {
-      const f = $('#l-file').files[0], photo = f ? await shrink(f, 1400, 0.75) : null;
+      const f = $('#l-file').files[0], photo = f ? await shrink(f, 1200, 0.7) : null;
       const r = await api('/leaves', { type: $('#l-type').value, from: $('#l-from').value, to: $('#l-to').value, half: $('#l-half').value, reason: $('#l-reason').value, photo });
       closeSheet(); toast(r.message); render();
     } finally { b.disabled = false; }
@@ -565,7 +565,7 @@ document.addEventListener('change', async (e) => {
     if (t.dataset.selfie !== undefined && t.files?.length && PV) { PV.photo = await shrink(t.files[0], 320, 0.75); await finishPunch(); }
     else if (t.dataset.stopphoto && t.files?.length) {
       const lbl = t.closest('label'); if (lbl) lbl.setAttribute('disabled', '');
-      const photo = await shrink(t.files[0], 1280, 0.72);
+      const photo = await shrink(t.files[0], 1100, 0.68);
       toast((await api(`/stops/${t.dataset.stopphoto}/done`, { photo })).message); render();
     } else if (t.id === 'st-driver') { S.stDriver = +t.value; render(); }
     else if (t.id === 'st-day') { S.stDay = t.value; render(); }
