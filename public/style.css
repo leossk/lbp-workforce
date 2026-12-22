@@ -118,3 +118,14 @@ button.go:active{transform:scale(.96)}.go.early{background:var(--card);color:var
 .lg{width:min(420px,100%);display:grid;gap:16px;text-align:center}.lg-logo{width:132px;height:132px;border-radius:50%;justify-self:center;background:#fff;box-shadow:var(--sh)}
 .lg .f{text-align:start}.lg-sub{color:var(--mute);margin-top:-12px}.lg-sec{display:grid;gap:14px}.lg-msg{min-height:1.6em;color:var(--red);font-weight:560}.btn.big{min-height:60px;font-size:18px;border-radius:20px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* แผนที่ */
+.pre{position:relative;height:200px;border-radius:18px;overflow:hidden;background:var(--field);isolation:isolate}#premap{height:100%;display:grid;place-items:center;color:var(--mute);pointer-events:none}.pre .btn{position:absolute;z-index:500;right:10px;bottom:10px}
+.pre .leaflet-control-attribution{float:none}.pre .leaflet-right{right:auto;left:0}
+.mapov{position:fixed;inset:0;z-index:55;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--card)}
+.mhead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:calc(6px + env(safe-area-inset-top)) 18px 6px}.mhead .link{justify-self:start}
+.mwrap{position:relative;isolation:isolate}#map{position:absolute;inset:0;background:var(--field)}.leaflet-container{font:12px Anuphan,sans-serif}
+.mpin{position:absolute;z-index:500;left:50%;top:50%;translate:-50% -92%;color:#c9232c;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.3))}.mpin svg{display:block}
+.mme{position:absolute;z-index:500;right:16px;bottom:30px;width:52px;height:52px}
+.mfoot{display:grid;gap:10px;text-align:center;padding:14px 18px calc(14px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.mfoot .btn{width:min(420px,100%);justify-self:center}}

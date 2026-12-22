@@ -18,7 +18,7 @@ const dur = (m) => { m = Math.round(m); if (m < 60) return m + ' นาที'; 
 const el = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); if (m < 60) return m + ' นาที'; const h = Math.floor(m / 60); if (h < 24) return h + ' ชม. ' + (m % 60) + ' นาที'; return Math.floor(h / 24) + ' วัน ' + (h % 24) + ' ชม.'; };
 const photoUrl = (k) => '/api/photo/' + encodeURIComponent(k);
 
-const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', truck: '<path d="M2 6h12v10H2zM14 9h4l3 3.5V16h-7"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>', file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', check: '<path d="M20 6L9 17l-5-5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>', face: '<circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5"/>', dev: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', srv: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>', send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>', route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>', finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1-.1 2.5-.3 4M14 13.1c0 2.4 0 6.4-1 8.9M17.3 21c.1-.6.4-2.3.5-3M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .1-5.4 0-6M5 19.5c.5-1.5 1-4.5 1-7.5a6 6 0 0 1 .3-2M8.6 22c.2-.7.5-1.3.6-2M9 6.8a6 6 0 0 1 9 5.2v2"/>', hosp: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v6M9 10h6M10 21v-4h4v4"/>', gov: '<path d="M3 10l9-6 9 6M5 10v9M9.5 10v9M14.5 10v9M19 10v9M3 21h18"/>', city: '<path d="M3 21V9l6-3v15M9 21V4l8 4v13M21 21V12l-4-2M13 9v.01M13 13v.01M13 17v.01M2 21h20"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', next: '<path d="M9 5l7 7-7 7"/>', share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>' };
+const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', truck: '<path d="M2 6h12v10H2zM14 9h4l3 3.5V16h-7"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>', file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', check: '<path d="M20 6L9 17l-5-5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>', face: '<circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5"/>', dev: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', srv: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>', send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>', route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>', finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1-.1 2.5-.3 4M14 13.1c0 2.4 0 6.4-1 8.9M17.3 21c.1-.6.4-2.3.5-3M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .1-5.4 0-6M5 19.5c.5-1.5 1-4.5 1-7.5a6 6 0 0 1 .3-2M8.6 22c.2-.7.5-1.3.6-2M9 6.8a6 6 0 0 1 9 5.2v2"/>', hosp: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v6M9 10h6M10 21v-4h4v4"/>', gov: '<path d="M3 10l9-6 9 6M5 10v9M9.5 10v9M14.5 10v9M19 10v9M3 21h18"/>', city: '<path d="M3 21V9l6-3v15M9 21V4l8 4v13M21 21V12l-4-2M13 9v.01M13 13v.01M13 17v.01M2 21h20"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', mark: '<path d="M12 22s-8-7-8-12.5a8 8 0 0 1 16 0C20 15 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#fff" stroke="none"/>', aim: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', next: '<path d="M9 5l7 7-7 7"/>', share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>' };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 
 const ROLE_VIEWS = { office: ['clock', 'workload', 'quotes', 'leave'], driver: ['clock', 'route', 'leave'], sales: ['clock', 'visits', 'quotes', 'leave'], manager: ['dash', 'approve', 'quotes', 'reports', 'staff'] };
@@ -73,7 +73,7 @@ const stChip = (s) => ({ pending: '<span class="chip c-warn">รออนุม�
 
 // ---------- login ----------
 function showLogin() {
-  ME = null; $('#app').hidden = true; $('#login').hidden = false; closeSheet();
+  ME = null; closeMap(); $('#app').hidden = true; $('#login').hidden = false; closeSheet();
   const ok = !!window.PublicKeyCredential;
   $('#btn-login').innerHTML = `${ic('finger', 22)} เข้าสู่ระบบ`;
   $('#lgmsg').textContent = ok ? '' : 'เบราว์เซอร์นี้ไม่รองรับ passkey กรุณาใช้ Safari (iPhone) หรือ Chrome (Android) รุ่นล่าสุด';
@@ -142,7 +142,7 @@ async function render() {
     if (my !== RT) return;
     v.innerHTML = html; v.dataset.view = VIEW;
     for (const id in DIRTY) { const e = document.getElementById(id); if (e && v.contains(e)) e.value = DIRTY[id]; }
-    tick();
+    tick(); drawPreview();
   } catch (e) { if (my === RT && ME) v.innerHTML = `<div class="card empty"><b>โหลดข้อมูลไม่ได้</b>${esc(e.message)}<button class="btn sec" data-go="${VIEW}">ลองใหม่</button></div>`; }
 }
 let lastMin = -1;
@@ -332,6 +332,48 @@ async function finishPunch() {
   } catch (e) { closeSheet(); toast(e.message); render(); }
 }
 
+// ---------- map ----------
+let leaf = null, MP = null, PRE = null;
+function loadLeaflet() {
+  return (leaf ||= new Promise((ok, no) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'leaflet/leaflet.css'; document.head.append(c);
+    const j = document.createElement('script'); j.src = 'leaflet/leaflet.js'; j.onload = () => ok(window.L); j.onerror = () => { leaf = null; j.remove(); no(new Error('โหลดแผนที่ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')); }; document.head.append(j);
+  }));
+}
+const parseLL = (v) => { const a = String(v || '').split(','), y = parseFloat(a[0]), x = parseFloat(a[1]); return a.length === 2 && isFinite(y) && isFinite(x) && Math.abs(y) <= 85 && Math.abs(x) <= 180 ? [y, x] : null; };
+const tiles = (L, m) => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(m);
+const zoneStyle = { color: '#1a30bd', weight: 2, fillColor: '#1a30bd', fillOpacity: 0.14, interactive: false };
+const radiusOf = () => Math.max(0, +$('#cf-r')?.value || 0);
+// ภาพแผนที่ย่อในหน้าตั้งค่า
+async function drawPreview() {
+  const box = $('#premap'); if (!box) return;
+  const L = await loadLeaflet().catch(() => null);
+  if (!box.isConnected) return;
+  const p = parseLL($('#cf-ll').value);
+  if (!L) { box.textContent = 'โหลดแผนที่ไม่ได้'; return; }
+  if (!p) return;
+  if (!PRE || PRE.box !== box) {
+    PRE?.m.remove();
+    const m = L.map(box, { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false, zoomAnimation: false });
+    m.attributionControl.setPrefix(false); m.setView(p, 17); tiles(L, m);
+    PRE = { box, m, c: L.circle(p, { radius: radiusOf(), ...zoneStyle }).addTo(m) };
+  }
+  PRE.c.setLatLng(p).setRadius(radiusOf());
+  PRE.m.fitBounds(PRE.c.getLatLng().toBounds(Math.max(120, radiusOf() * 2.6)), { animate: false });
+}
+async function openMap(id, title) {
+  const L = await loadLeaflet();
+  let p = parseLL($('#' + id).value), z = 18;
+  if (!p) { const c = await api('/settings'); p = [c.lat, c.lng]; z = 13; }
+  $('#mapttl').textContent = title; $('#mpin').innerHTML = ic('mark', 46); $('#mme').innerHTML = ic('aim', 22);
+  $('#mapov').hidden = false;
+  const m = L.map('map', { zoomControl: false }).setView(p, z); m.attributionControl.setPrefix(false); tiles(L, m);
+  const c = id === 'cf-ll' && radiusOf() ? L.circle(p, { radius: radiusOf(), ...zoneStyle }).addTo(m) : null;
+  m.on('move', () => c && c.setLatLng(m.getCenter()));
+  MP = { m, id };
+}
+function closeMap() { if (MP) { MP.m.remove(); MP = null; } $('#mapov').hidden = true; }
+
 // ---------- driver ----------
 const durS = (m) => (m < 60 ? m + ' นาที' : `${Math.floor(m / 60)}:${pad(m % 60)} ชม.`);
 function otCard(o, mgr) {
@@ -490,7 +532,7 @@ V.staff = async () => {
   const top = hd('พนักงาน') + segs('data-st', ST, [['people', 'รายชื่อ'], ['jobs', 'ใบงานคนขับ'], ['set', 'ตั้งค่า']]);
   if (ST === 'set') {
     const c = await api('/settings');
-    return `${top}${card('ตำแหน่งบริษัท', `${c.saved ? '' : '<p class="note w">ยังไม่ได้ตั้ง ถ้าคุณอยู่ที่บริษัทตอนนี้ แตะปุ่มด้านล่างได้เลย</p>'}<button class="btn sec" data-act="here">${ic('pin')} ใช้ตำแหน่งที่ฉันอยู่ตอนนี้</button>
+    return `${top}${card('ตำแหน่งบริษัท', `${c.saved ? '' : '<p class="note w">ยังไม่ได้ตั้ง เลือกจุดบนแผนที่ หรือใช้ตำแหน่งที่คุณอยู่ตอนนี้</p>'}<div class="pre"><div id="premap"></div><button class="btn sm" data-act="mapsite">เลือกบนแผนที่</button></div><button class="btn sec" data-act="here">${ic('pin')} ใช้ตำแหน่งที่ฉันอยู่ตอนนี้</button>
     <label class="f">พิกัด<input id="cf-ll" value="${c.lat}, ${c.lng}" autocomplete="off"><small>หรือคัดลอกจาก Google Maps มาวาง</small></label><label class="f">รัศมีที่นับว่าอยู่ในบริษัท (เมตร)<input id="cf-r" type="number" inputmode="numeric" value="${c.radius}"></label>`)}
     ${card('เวลาทำงาน', `<div class="f2"><label class="f">เข้างาน<input id="cf-s" type="time" value="${c.start}"></label><label class="f">เลิกงาน<input id="cf-e" type="time" value="${c.end}"></label></div><label class="f">พักเที่ยง (นาที)<input id="cf-l" type="number" inputmode="numeric" value="${c.lunch}"></label>
     <div class="f">วันทำงาน<div class="days">${[[1, 'จ'], [2, 'อ'], [3, 'พ'], [4, 'พฤ'], [5, 'ศ'], [6, 'ส'], [0, 'อา']].map((d) => `<label><input type="checkbox" data-wd="${d[0]}" ${c.workdays.includes(d[0]) ? 'checked' : ''}>${d[1]}</label>`).join('')}</div></div>`)}
@@ -535,12 +577,26 @@ const Act = {
   pushon: enablePush,
   async pushtest() { toast((await api('/push/test', {})).message); },
   bell: showNotifications, me: showMe, pushhelp: pushHelp,
+  mapsite: () => openMap('cf-ll', 'ตำแหน่งบริษัท'),
+  mapstop: () => openMap('s-ll', 'ตำแหน่งลูกค้า'),
+  mapclose: closeMap,
+  async mapme(b) {
+    b.disabled = true; const p = await getPos(); b.disabled = false;
+    if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่');
+    MP?.m.setView([p.lat, p.lng], 18);
+  },
+  mapok() {
+    const { m, id } = MP, c = m.getCenter().wrap(), i = $('#' + id); closeMap();
+    if (!i) return;
+    i.value = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;
+    if (id === 'cf-ll') { DIRTY[id] = i.value; drawPreview(); toast('เลือกจุดแล้ว อย่าลืมแตะบันทึก'); }
+  },
   toset() { ST = 'set'; VIEW = 'staff'; render(); scrollTo({ top: 0 }); },
   emp: (b) => showEmp(+b.dataset.id),
   async here(b) {
     b.disabled = true; const p = await getPos(); b.disabled = false;
     if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่');
-    const i = $('#cf-ll'); i.value = DIRTY['cf-ll'] = `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`;
+    const i = $('#cf-ll'); i.value = DIRTY['cf-ll'] = `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`; drawPreview();
     toast(p.acc > 60 ? `ตำแหน่งคลาดเคลื่อน ${p.acc} เมตร ลองอีกครั้งนอกอาคาร` : 'ใส่ตำแหน่งแล้ว อย่าลืมแตะบันทึก');
   },
   async saveset() {
@@ -553,7 +609,7 @@ const Act = {
     openSheet(`${shHead('เพิ่มจุดส่ง')}<label class="f">ชื่อลูกค้าหรือสถานที่<input id="s-name"></label>
     <div class="f2"><label class="f">เลขที่ใบส่งของ<input id="s-doc"></label><label class="f">เวลานัด<input id="s-plan" type="time"></label></div>
     <label class="f">เวลาเดินทางกลับบริษัท (นาที)<input id="s-ret" type="number" inputmode="numeric" value="30" min="0" max="600"><small>ใช้คำนวณ OT ถ้าเป็นจุดสุดท้าย</small></label>
-    <label class="f">พิกัดลูกค้า<input id="s-ll" placeholder="13.7563, 100.5018" autocomplete="off"><small>คัดลอกจาก Google Maps ใส่แล้วระบบตรวจว่าคนขับไปถึงจริง และมีปุ่มนำทาง</small></label>
+    <label class="f">พิกัดลูกค้า<input id="s-ll" placeholder="13.7563, 100.5018" autocomplete="off"><small>ใส่แล้วระบบตรวจว่าคนขับไปถึงจริง และมีปุ่มนำทาง</small></label><button class="btn sec" data-act="mapstop">${ic('pin')} เลือกบนแผนที่</button>
     <button class="btn big" data-act="addstop">เพิ่มจุดส่ง</button>`);
   },
   async devreq() { const r = await api('/device-requests', {}); closeSheet(); toast(r.message); render(); },
@@ -653,13 +709,14 @@ let searchT = 0;
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id && t.id !== 'csearch' && $('#view').contains(t) && t.type !== 'file' && t.tagName !== 'SELECT' && t.id !== 'st-day') DIRTY[t.id] = t.value;
+  if (t.id === 'cf-ll' || t.id === 'cf-r') drawPreview();
   if (t.id !== 'csearch') return;
   CQ = e.target.value; clearTimeout(searchT);
   searchT = setTimeout(async () => { const r = await loadContacts().catch(() => null); if (r && $('#clist')) $('#clist').innerHTML = ctList(r.contacts); }, 300);
 });
 $('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov' && !(PV && PV.step >= 2.5)) closeSheet(); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !$('#ov').classList.contains('on')) render(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !MP && !$('#ov').classList.contains('on')) render(); });
 
 boot().then(() => { if (!ME) showLogin(); });
 }
