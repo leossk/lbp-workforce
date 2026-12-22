@@ -33,10 +33,13 @@ let ME = null, M = null, VIEW = null, RT = 0, QF = 'open', CF = 'all', CQ = '', 
 const S = {}; // cache ของ view ปัจจุบัน
 
 // ---------- infra ----------
+// ผู้จัดการทดลองใช้ในบทบาทอื่น — จำไว้เฉพาะรอบที่เปิดแอปนี้
+let ACT = null; try { ACT = sessionStorage.getItem('act'); } catch (e) { /* ignore */ }
+function setAct(v) { ACT = v; try { if (v) sessionStorage.setItem('act', v); else sessionStorage.removeItem('act'); } catch (e) { /* ignore */ } CACHE = {}; ME_P = null; for (const k in DIRTY) delete DIRTY[k]; }
 async function api(path, body, method) {
   const r = await fetch('/api' + path, {
     method: method || (body !== undefined ? 'POST' : 'GET'),
-    headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(ACT && !path.startsWith('/test') ? { 'x-act-as': ACT } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });
@@ -130,6 +133,9 @@ const nb = (v) => (v === 'approve' && M.pending ? `<span class="badge">${M.pendi
 function drawNav() {
   const views = ROLE_VIEWS[ME.role];
   for (const [id, s] of [['#snav', 21], ['#bnav', 23]]) $(id).innerHTML = views.map((v) => `<button class="${VIEW === v ? 'on' : ''}" data-go="${v}" ${VIEW === v ? 'aria-current="page"' : ''}>${ic(VIEWS[v][1], s)}<span>${VIEWS[v][0]}</span>${nb(v)}</button>`).join('');
+  const t = ME.real === 'manager' && ME.role !== 'manager';
+  $('#acting').hidden = !t;
+  if (t) $('#acting').innerHTML = `<span>ทดลองเป็น <b>${ROLE_TH[ME.role]}</b></span><button class="link" data-role="manager">เลิกทดลอง</button>`;
   $('#who').innerHTML = bellBtn() + `<button class="icb av" data-act="me" aria-label="บัญชีของ ${esc(ME.name)}">${esc(ME.name[0])}</button>`;
 }
 async function render() {
@@ -157,6 +163,7 @@ async function render() {
 let CACHE = {}, ME_P = null, ME_T = 0;
 // /me ถูกใช้หลายที่: เรียกซ้ำภายใน 2 วินาทีใช้ผลเดิม
 const getMe = () => { if (!ME_P || Date.now() - ME_T > 2000) { ME_T = Date.now(); ME_P = api('/me'); ME_P.catch(() => { ME_P = null; }); } return ME_P; };
+function setMe2(m) { M = m; ME = m.me; VIEW = ROLE_VIEWS[ME.role][0]; $('#view').dataset.view = ''; render(); scrollTo({ top: 0 }); }
 let lastMin = -1;
 function tick() {
   const mn = Math.floor(Date.now() / 60000);
@@ -222,7 +229,9 @@ async function showMe() {
   const p = PUSH_TXT[await pushState()], c = M.config;
   openSheet(`${shHead(esc(ME.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ME.position || ROLE_TH[ME.role])}</p>
   <ul class="rows"><li><span class="ico">${ic('bell')}</span><span class="m"><b>การแจ้งเตือน</b><small>${p[0]}</small></span>${p[1]}</li>
-  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.role === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
+  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
+  ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
+  <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ ล้างก่อนเริ่มใช้งานจริง</small><button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button></div>`}
   <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>ใช้ Face ID หรือลายนิ้วมือของเครื่อง บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
   <button class="btn no full" data-act="logout">ออกจากระบบ</button>`);
 }
@@ -553,8 +562,7 @@ V.staff = async () => {
     <button class="btn big" data-act="saveset">บันทึกการตั้งค่า</button>`;
   }
   if (ST === 'jobs') {
-    const { people: drivers } = await api('/people?role=driver');
-    if (!drivers.length) return `${top}<section class="card">${empty('ยังไม่มีพนักงานขับรถ', 'เพิ่มได้ที่แท็บรายชื่อ')}</section>`;
+    const drivers = [...(await api('/people?role=driver')).people, { id: ME.id, name: 'ตัวฉันเอง (ทดลอง)' }];
     S.stDriver = drivers.some((d) => d.id === S.stDriver) ? S.stDriver : drivers[0].id; S.stDay = S.stDay || dayISO();
     const { stops } = await api(`/stops?driver_id=${S.stDriver}&day=${S.stDay}`);
     return `${top}<div class="f2"><label class="f">คนขับ<select id="st-driver">${drivers.map((d) => `<option value="${d.id}" ${d.id === S.stDriver ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label><label class="f">วันที่<input id="st-day" type="date" value="${S.stDay}"></label></div>
@@ -580,7 +588,7 @@ function showCode(name, code) {
 const confirmTap = (b, label) => { if (b.dataset.armed) return true; b.dataset.armed = 1; const t = b.textContent; b.textContent = label; setTimeout(() => { delete b.dataset.armed; b.textContent = t; }, 3000); return false; };
 const Act = {
   login: doLogin, register: doRegister, firstrun: doFirstRun,
-  async logout() { for (const k in DIRTY) delete DIRTY[k]; await api('/auth/logout', {}).catch(() => {}); showLogin(); },
+  async logout() { setAct(null); for (const k in DIRTY) delete DIRTY[k]; await api('/auth/logout', {}).catch(() => {}); showLogin(); },
   close: closeSheet,
   punch(b) {
     const e = M.config.end;
@@ -604,6 +612,10 @@ const Act = {
     if (!i) return;
     i.value = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;
     if (id === 'cf-ll') { DIRTY[id] = i.value; drawPreview(); toast('เลือกจุดแล้ว อย่าลืมแตะบันทึก'); }
+  },
+  async cleartest(b) {
+    if (!confirmTap(b, 'แตะอีกครั้งเพื่อล้าง')) return;
+    const r = await api('/test/clear', {}); CACHE = {}; WLC = null; closeSheet(); toast(r.message); render();
   },
   toset() { ST = 'set'; VIEW = 'staff'; render(); scrollTo({ top: 0 }); },
   emp: (b) => showEmp(+b.dataset.id),
@@ -697,11 +709,18 @@ const Act = {
 document.addEventListener('click', async (e) => {
   const n = e.target.closest('[data-nurl]');
   if (n) { openUrl(n.dataset.nurl); return; }
-  const b = e.target.closest('[data-act],[data-go],[data-qf],[data-cf],[data-vt],[data-st]');
+  const b = e.target.closest('[data-act],[data-go],[data-qf],[data-cf],[data-vt],[data-st],[data-role]');
   if (!b) return;
   if (b.dataset.go) { VIEW = b.dataset.go; render(); scrollTo({ top: 0 }); return; }
   if (b.dataset.qf) { QF = b.dataset.qf; render(); return; }
   if (b.dataset.cf) { CF = b.dataset.cf; render(); return; }
+  if (b.dataset.role) {
+    const k = b.dataset.role; closeSheet();
+    if (k === ME.role) return;
+    setAct(k === 'manager' ? null : k);
+    try { setMe2(await getMe()); } catch (err) { toast(err.message); }
+    return;
+  }
   if (b.dataset.vt) { VT = b.dataset.vt; render(); return; }
   if (b.dataset.st) { ST = b.dataset.st; render(); return; }
   const f = Act[b.dataset.act];

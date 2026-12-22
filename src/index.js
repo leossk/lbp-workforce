@@ -286,7 +286,7 @@ A.me = async ({ env, me }) => {
       (SELECT COUNT(*) FROM ot_requests WHERE status='pending') + (SELECT COUNT(*) FROM leaves WHERE status='pending')
       + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
-    me: { id: me.id, name: me.name, role: me.role, position: me.position },
+    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role },
     config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
@@ -384,6 +384,18 @@ async function createOT(env, c, driverId, day, outAt, x) {
 }
 
 // ---------- stats ----------
+// ลบทุกอย่างที่ผู้จัดการสร้างไว้ตอนทดลองบทบาทอื่น (ปกติผู้จัดการไม่มีข้อมูลเหล่านี้ในชื่อตัวเอง)
+A.clearTest = async ({ env, me }) => {
+  const del = (t, c = 'employee_id') => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} = ?`).bind(me.id);
+  const res = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM contacts WHERE owner_id = ?1 AND NOT EXISTS (SELECT 1 FROM visits v WHERE v.contact_id = contacts.id AND v.sales_id != ?1)
+      AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.contact_id = contacts.id AND q.sales_id != ?1)`).bind(me.id),
+    del('punches'), del('audits'), del('leaves'), del('workload'), del('reports'), del('notifications'),
+    del('stops', 'driver_id'), del('ot_requests', 'driver_id'), del('visits', 'sales_id'), del('quotes', 'sales_id'),
+    env.DB.prepare('DELETE FROM photos WHERE key LIKE ?').bind(`%/${me.id}-%`),
+  ]);
+  return json({ ok: true, message: `ล้างข้อมูลทดสอบแล้ว ${res.reduce((a, x) => a + (x.meta?.changes || 0), 0)} รายการ` });
+};
 A.settings = async ({ env }) => {
   const c = cfg(env);
   return json({ lat: c.officeLat, lng: c.officeLng, radius: c.officeR, start: min2hm(c.start), end: min2hm(c.end), lunch: c.lunch, workdays: c.workdays, saved: !!env.SITE_SET });
@@ -436,8 +448,8 @@ A.stops = async ({ env, me, url }) => {
   return json({ day, stops: rows });
 };
 A.addStop = async (ctx) => {
-  const { env, body } = ctx;
-  const driver = await one(env, "SELECT id FROM employees WHERE id = ? AND role = 'driver' AND active = 1", +body.driver_id);
+  const { env, me, body } = ctx;
+  const driver = await one(env, "SELECT id FROM employees WHERE id = ? AND (role = 'driver' OR id = ?) AND active = 1", +body.driver_id, me.id);
   if (!driver) bad('เลือกพนักงานขับรถ');
   const day = isDay(body.day) ? body.day : dayOf(Date.now());
   const name = str(body.name, 120); if (!name) bad('ใส่ชื่อจุดส่งของ');
@@ -688,6 +700,7 @@ A.photo = async ({ env, me, params }) => {
 };
 A.requestDevice = async (ctx) => {
   const { env, me, body } = ctx;
+  if (me.real) bad('โหมดทดลองขอเปลี่ยนเครื่องไม่ได้');
   if (await one(env, "SELECT 1 FROM device_requests WHERE employee_id = ? AND status = 'pending'", me.id)) bad('ส่งคำขอไปแล้ว รอผู้จัดการอนุมัติ');
   await run(env, 'INSERT INTO device_requests (employee_id, note, created_at) VALUES (?,?,?)', me.id, str(body.note, 200), Date.now());
   later(ctx, toManagers(env, { title: 'คำขอเปลี่ยนเครื่อง', body: `${me.name} ขอเปลี่ยนเครื่องที่ใช้สแกน`, url: '/#approve' }));
@@ -969,6 +982,7 @@ const routes = [
   ['POST', /^\/api\/push\/test$/, A.pushTest, true],
   ['GET', /^\/api\/notifications$/, A.notifications, true],
   ['POST', /^\/api\/notifications\/read$/, A.readNotifications, true],
+  ['POST', /^\/api\/test\/clear$/, A.clearTest, M],
   ['GET', /^\/api\/settings$/, A.settings, M],
   ['POST', /^\/api\/settings$/, A.saveSettings, M],
   ['GET', /^\/api\/dashboard$/, A.dashboard, M],
@@ -997,6 +1011,9 @@ export default {
         }
         if (roles !== false) {
           ctx.me = cx.me;
+          // ผู้จัดการทดลองใช้ในบทบาทอื่น: ได้สิทธิ์เท่าบทบาทนั้น ใช้ข้อมูลในชื่อผู้จัดการเอง (ล้างได้ที่ /api/test/clear)
+          const as = req.headers.get('x-act-as');
+          if (ctx.me?.role === 'manager' && as && as !== 'manager' && STEPS[as]) ctx.me = { ...ctx.me, role: as, real: 'manager' };
           if (!ctx.me) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
           if (Array.isArray(roles) && !roles.includes(ctx.me.role)) throw new HttpError(403, 'ไม่มีสิทธิ์ใช้งานส่วนนี้');
         }

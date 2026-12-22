@@ -134,3 +134,9 @@ button.go:active{transform:scale(.96)}.go.early{background:var(--card);color:var
 .busy .top::after{content:"";position:absolute;left:0;bottom:0;width:35%;height:3px;border-radius:3px;background:var(--brand);animation:ld 1s ease-in-out .25s infinite both}@keyframes ld{from{transform:translateX(-110%)}to{transform:translateX(300%)}}
 /* หน้าเปิดแอป ก่อนข้อมูลแรกมาถึง */
 body:has(#login[hidden]):has(#app[hidden])::before{content:"";position:fixed;inset:0;background:url(logo.webp) center/120px no-repeat}
+
+/* ผู้จัดการทดลองบทบาทอื่น */
+.acting{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 18px 8px;padding:4px 16px;border-radius:16px;background:light-dark(#fff0cc,#3d2f12)}@media(min-width:960px){.acting{margin-inline:32px}}
+.trybox{display:grid;gap:12px;padding:16px;border-radius:20px;background:var(--field)}.roles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.roles button{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border:1.5px solid var(--line);border-radius:16px;background:var(--card);font-weight:600;font-size:15px;text-align:start}.roles button.on{border-color:var(--brand);color:var(--brand);background:var(--soft)}
+.acting>*{white-space:nowrap}
