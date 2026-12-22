@@ -69,9 +69,9 @@ function workdaysBetween(from, to, wd) { // inclusive, YYYY-MM-DD
 }
 
 // ค่าที่ผู้จัดการตั้งในแอป (เมนูพนักงาน → ตั้งค่า) ใช้แทนค่าเริ่มต้นใน wrangler.jsonc
+const applySettings = (env, row) => (row ? Object.assign({}, env, JSON.parse(row.value), { SITE_SET: '1' }) : env);
 async function withSettings(env) {
-  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'company'").first();
-  return row ? Object.assign({}, env, JSON.parse(row.value), { SITE_SET: '1' }) : env;
+  return applySettings(env, await env.DB.prepare("SELECT value FROM settings WHERE key = 'company'").first());
 }
 function cfg(env) {
   return {
@@ -94,6 +94,8 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 });
 const all = async (env, sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results;
 const one = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).first();
+// หลายคำถามในรอบเดียว — ลดเวลารอเมื่อฐานข้อมูลอยู่ไกล: multi(env, [sql, ...ค่า], ...) → [แถว[], ...]
+const multi = async (env, ...qs) => (await env.DB.batch(qs.map(([sql, ...b]) => env.DB.prepare(sql).bind(...b)))).map((x) => x.results);
 const run = (env, sql, ...b) => env.DB.prepare(sql).bind(...b).run();
 
 // ที่เก็บรูป: ใช้ R2 ถ้าเชื่อม binding PHOTOS ไว้ ไม่เช่นนั้นเก็บใน D1 (ตาราง photos)
@@ -133,13 +135,14 @@ function cookie(req, name) {
   const m = (req.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
   return m ? m[1] : null;
 }
-async function auth(req, env) {
-  const t = cookie(req, 'sid');
-  if (!t) return null;
-  return one(env, `SELECT e.id, e.name, e.role, e.position, s.credential_id
-    FROM sessions s JOIN employees e ON e.id = s.employee_id
-    JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
-    WHERE s.token = ? AND s.expires > ? AND e.active = 1`, t, Date.now());
+// อ่านค่าบริษัท + ผู้ใช้ปัจจุบันในรอบเดียว
+async function context(req, env) {
+  const [conf, me] = await multi(env, ["SELECT value FROM settings WHERE key = 'company'"],
+    [`SELECT e.id, e.name, e.role, e.position, s.credential_id
+      FROM sessions s JOIN employees e ON e.id = s.employee_id
+      JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
+      WHERE s.token = ? AND s.expires > ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now()]);
+  return { env: applySettings(env, conf[0]), me: me[0] || null };
 }
 async function newSession(env, empId, credId) {
   const token = rid(32);
@@ -215,9 +218,9 @@ A.register = async ({ env, url, body }) => {
 };
 
 // ตั้งค่าครั้งแรก: ใช้ได้เฉพาะตอนยังไม่มีพนักงานในระบบ และต้องใส่ SETUP_CODE ที่ตั้งไว้ตอน deploy
-A.setupStatus = async ({ env }) => {
-  const n = (await one(env, 'SELECT COUNT(*) AS n FROM employees')).n;
-  return json({ needed: n === 0, configured: !!env.SETUP_CODE });
+A.setupStatus = async ({ env, req }) => {
+  const t = Date.now(), x = await env.DB.prepare('SELECT COUNT(*) AS n FROM employees').all();
+  return json({ needed: x.results[0].n === 0, configured: !!env.SETUP_CODE, db: x.meta?.served_by_region || null, dbMs: Date.now() - t, edge: req.cf?.colo || null });
 };
 A.setup = async ({ env, body }) => {
   if ((await one(env, 'SELECT COUNT(*) AS n FROM employees')).n > 0) throw new HttpError(403, 'ระบบตั้งค่าไปแล้ว');
@@ -254,9 +257,14 @@ A.logout = async ({ env, req }) => {
 
 A.me = async ({ env, me }) => {
   const c = cfg(env), now = Date.now(), day = dayOf(now);
-  const p = await all(env, 'SELECT kind, at, in_zone, selfie_key IS NOT NULL AS selfie FROM punches WHERE employee_id = ? AND day = ?', me.id, day);
-  const cred = await one(env, 'SELECT device_label, created_at FROM credentials WHERE id = ?', me.credential_id);
-  const dr = await one(env, "SELECT status FROM device_requests WHERE employee_id = ? AND status IN ('pending','approved') ORDER BY id DESC", me.id);
+  const [[p, [cred], [dr], [cnt]], vapid] = await Promise.all([multi(env,
+    ['SELECT kind, at, in_zone, selfie_key IS NOT NULL AS selfie FROM punches WHERE employee_id = ? AND day = ?', me.id, day],
+    ['SELECT device_label, created_at FROM credentials WHERE id = ?', me.credential_id],
+    ["SELECT status FROM device_requests WHERE employee_id = ? AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1", me.id],
+    [`SELECT (SELECT COUNT(*) FROM push_subscriptions WHERE employee_id = ?1) AS push,
+      (SELECT COUNT(*) FROM notifications WHERE employee_id = ?1 AND read_at IS NULL) AS unread,
+      (SELECT COUNT(*) FROM ot_requests WHERE status='pending') + (SELECT COUNT(*) FROM leaves WHERE status='pending')
+      + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
     me: { id: me.id, name: me.name, role: me.role, position: me.position },
     config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, slaMs: c.slaMs },
@@ -264,14 +272,12 @@ A.me = async ({ env, me }) => {
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
     device: cred ? { label: cred.device_label, since: cred.created_at } : null,
     deviceRequest: dr?.status || null,
-    vapidPublicKey: (await getVapid(env)).publicKey,
-    pushCount: (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ?', me.id)).n,
+    vapidPublicKey: vapid.publicKey,
+    pushCount: cnt.push,
     workday: c.workdays.includes(new Date(now + BKK).getUTCDay()),
     siteSet: !!env.SITE_SET || !(c.officeLat === 13.7563 && c.officeLng === 100.5018),
-    pending: me.role !== 'manager' ? 0 : (await one(env, `SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending')
-      + (SELECT COUNT(*) FROM leaves WHERE status='pending') + (SELECT COUNT(*) FROM audits WHERE status='pending')
-      + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS n`)).n,
-    unread: (await one(env, 'SELECT COUNT(*) AS n FROM notifications WHERE employee_id = ? AND read_at IS NULL', me.id)).n,
+    pending: me.role === 'manager' ? cnt.pending : 0,
+    unread: cnt.unread,
   });
 };
 
@@ -381,12 +387,12 @@ A.saveSettings = async ({ env, body }) => {
 A.stats = async ({ env, me, url }) => {
   const c = cfg(env), now = Date.now(), today = dayOf(now);
   const empId = me.role === 'manager' && url.searchParams.get('employee_id') ? +url.searchParams.get('employee_id') : me.id;
-  const emp = await one(env, 'SELECT created_at FROM employees WHERE id = ?', empId);
   const month = today.slice(0, 7), year = today.slice(0, 4);
-  const ins = await all(env, "SELECT day, at FROM punches WHERE employee_id = ? AND kind = 'in' AND day >= ?", empId, month + '-01');
+  const [[emp], ins, lv] = await multi(env, ['SELECT created_at FROM employees WHERE id = ?', empId],
+    ["SELECT day, at FROM punches WHERE employee_id = ? AND kind = 'in' AND day >= ?", empId, month + '-01'],
+    ["SELECT * FROM leaves WHERE employee_id = ? AND status = 'approved' AND date_to >= ?", empId, year + '-01-01']);
   let late = 0, lateMin = 0;
   for (const p of ins) { const m = minOf(p.at); if (m > c.start) { late++; lateMin += m - c.start; } }
-  const lv = await all(env, "SELECT * FROM leaves WHERE employee_id = ? AND status = 'approved' AND date_to >= ?", empId, year + '-01-01');
   const used = Object.fromEntries(Object.keys(LEAVE_BAL).map((k) => [k, 0]));
   for (const l of lv) if (used[l.type] !== undefined) used[l.type] += l.days;
   // ขาดงาน = วันทำงานตั้งแต่ต้นเดือนถึงเมื่อวาน ที่ไม่มีสแกนเข้าและไม่มีใบลาอนุมัติ
@@ -487,10 +493,10 @@ A.transferContacts = async ({ env, body }) => {
 };
 A.visits = async ({ env, me, url }) => {
   const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : dayOf(Date.now());
-  const rows = me.role === 'manager'
-    ? await all(env, 'SELECT v.*, e.name AS sales FROM visits v JOIN employees e ON e.id = v.sales_id WHERE v.day = ? ORDER BY v.at', day)
-    : await all(env, 'SELECT * FROM visits WHERE sales_id = ? AND day = ? ORDER BY at', me.id, day);
-  const rep = await one(env, "SELECT at FROM reports WHERE employee_id = ? AND day = ? AND type = 'daily'", me.id, day);
+  const [rows, [rep]] = await multi(env, me.role === 'manager'
+    ? ['SELECT v.*, e.name AS sales FROM visits v JOIN employees e ON e.id = v.sales_id WHERE v.day = ? ORDER BY v.at', day]
+    : ['SELECT * FROM visits WHERE sales_id = ? AND day = ? ORDER BY at', me.id, day],
+  ["SELECT at FROM reports WHERE employee_id = ? AND day = ? AND type = 'daily'", me.id, day]);
   return json({ day, visits: rows, reportAt: rep?.at || null });
 };
 A.addVisit = async (ctx) => {
@@ -543,12 +549,12 @@ A.quotes = async ({ env, me, url }) => {
   const f = url.searchParams.get('f') || 'open';
   const cond = f === 'open' ? 'q.status < 3' : f === 'done' ? 'q.status = 3' : '1=1';
   const mine = me.role === 'sales' ? 'AND q.sales_id = ' + me.id : '';
-  const rows = await all(env, `SELECT q.*, s.name AS sales, t.name AS taker, d.name AS sender FROM quotes q
+  const [rows, [kpi]] = await multi(env, [`SELECT q.*, s.name AS sales, t.name AS taker, d.name AS sender FROM quotes q
     JOIN employees s ON s.id = q.sales_id LEFT JOIN employees t ON t.id = q.taken_by LEFT JOIN employees d ON d.id = q.sent_by
-    WHERE ${cond} ${mine} ORDER BY q.requested_at DESC LIMIT 200`);
-  const kpi = await one(env, `SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over,
+    WHERE ${cond} ${mine} ORDER BY q.requested_at DESC LIMIT 200`],
+  [`SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over,
     AVG(CASE WHEN sent_at IS NOT NULL AND requested_at > ? THEN sent_at - requested_at END) AS avg FROM quotes q WHERE 1=1 ${mine}`,
-  Date.now() - cfg(env).slaMs, Date.now() - 30 * DAY_MS);
+  Date.now() - cfg(env).slaMs, Date.now() - 30 * DAY_MS]);
   return json({ quotes: rows, kpi, slaMs: cfg(env).slaMs });
 };
 A.addQuote = async (ctx) => {
@@ -583,8 +589,8 @@ A.confirmQuote = async ({ env, me, params }) => {
 // ---------- workload ----------
 A.workload = async ({ env, me }) => {
   const day = dayOf(Date.now());
-  const row = await one(env, 'SELECT * FROM workload WHERE employee_id = ? AND day = ?', me.id, day);
-  const hist = await all(env, 'SELECT day, counts FROM workload WHERE employee_id = ? AND day >= ? ORDER BY day', me.id, dayOf(Date.now() - 6 * DAY_MS));
+  const [[row], hist] = await multi(env, ['SELECT * FROM workload WHERE employee_id = ? AND day = ?', me.id, day],
+    ['SELECT day, counts FROM workload WHERE employee_id = ? AND day >= ? ORDER BY day', me.id, dayOf(Date.now() - 6 * DAY_MS)]);
   return json({
     day, counts: row ? JSON.parse(row.counts) : {}, sentAt: row?.sent_at || null,
     history: hist.map((h) => ({ day: h.day, total: Object.values(JSON.parse(h.counts)).reduce((a, b) => a + b, 0) })),
@@ -716,9 +722,17 @@ A.setActive = async ({ env, me, params, body }) => {
 // ---------- manager dashboard & reports ----------
 A.dashboard = async ({ env }) => {
   const c = cfg(env), now = Date.now(), day = dayOf(now), nowMin = minOf(now);
-  const emps = await all(env, "SELECT id, name, role, position FROM employees WHERE active = 1 AND role != 'manager' ORDER BY role, name");
-  const p = await all(env, 'SELECT employee_id, kind, at, in_zone FROM punches WHERE day = ?', day);
-  const lv = await all(env, "SELECT employee_id FROM leaves WHERE status = 'approved' AND date_from <= ? AND date_to >= ?", day, day);
+  const [emps, p, lv, [q], [pend], fl, wl, vis] = await multi(env,
+    ["SELECT id, name, role, position FROM employees WHERE active = 1 AND role != 'manager' ORDER BY role, name"],
+    ['SELECT employee_id, kind, at, in_zone FROM punches WHERE day = ?', day],
+    ["SELECT employee_id FROM leaves WHERE status = 'approved' AND date_from <= ? AND date_to >= ?", day, day],
+    ['SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over FROM quotes', now - c.slaMs],
+    [`SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending') AS ot,
+    (SELECT COUNT(*) FROM leaves WHERE status='pending') AS leaves, (SELECT COUNT(*) FROM audits WHERE status='pending') AS audits,
+    (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS devices`],
+    ["SELECT flags FROM ot_requests WHERE status='pending'"],
+    ["SELECT body FROM reports WHERE day = ? AND type = 'wl'", day],
+    ['SELECT org_type, COUNT(*) AS n FROM visits WHERE day = ? GROUP BY org_type', day]);
   const rows = emps.map((e) => {
     const mine = p.filter((x) => x.employee_id === e.id), pin = mine.find((x) => x.kind === 'in'), pout = mine.find((x) => x.kind === 'out');
     let st, cls;
@@ -731,15 +745,9 @@ A.dashboard = async ({ env }) => {
     else { st = pout ? 'ออกงานแล้ว' : e.role === 'driver' ? 'ปฏิบัติงานนอกสถานที่' : 'ตรงเวลา'; cls = 'c-ok'; }
     return { ...e, in: pin?.at || null, out: pout?.at || null, inZone: pin?.in_zone, status: st, cls };
   });
-  const q = await one(env, 'SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over FROM quotes', now - c.slaMs);
-  const pend = await one(env, `SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending') AS ot,
-    (SELECT COUNT(*) FROM leaves WHERE status='pending') AS leaves, (SELECT COUNT(*) FROM audits WHERE status='pending') AS audits,
-    (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS devices`);
-  const flagged = (await all(env, "SELECT flags FROM ot_requests WHERE status='pending'")).filter((o) => JSON.parse(o.flags || '[]').length).length;
-  const wl = await all(env, "SELECT body FROM reports WHERE day = ? AND type = 'wl'", day);
+  const flagged = fl.filter((o) => JSON.parse(o.flags || '[]').length).length;
   const sum = Object.fromEntries(WL_KEYS.map((k) => [k, 0]));
   for (const r of wl) { const cc = JSON.parse(r.body).counts || {}; for (const k of WL_KEYS) sum[k] += cc[k] || 0; }
-  const vis = await all(env, 'SELECT org_type, COUNT(*) AS n FROM visits WHERE day = ? GROUP BY org_type', day);
   return json({ day, rows, quotes: q, pending: { ...pend, otFlagged: flagged }, workload: sum, wlReports: wl.length, visits: Object.fromEntries(vis.map((v) => [v.org_type, v.n])) });
 };
 A.reports = async ({ env }) => {
@@ -953,7 +961,6 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
       await ensureSchema(env);
-      env = await withSettings(env);
       if (req.method !== 'GET') {
         const o = req.headers.get('origin');
         if (!o || o !== url.origin) throw new HttpError(403, 'คำขอไม่ได้มาจากหน้าเว็บของระบบ');
@@ -962,13 +969,14 @@ export default {
         if (method !== req.method) continue;
         const mt = url.pathname.match(re);
         if (!mt) continue;
-        const ctx = { req, env, exec, url, params: mt.slice(1), body: {} };
+        const cx = await context(req, env);
+        const ctx = { req, env: cx.env, exec, url, params: mt.slice(1), body: {} };
         if (req.method !== 'GET') {
           if (+(req.headers.get('content-length') || 0) > 4_000_000) throw new HttpError(413, 'ข้อมูลใหญ่เกินไป');
           ctx.body = await req.json().catch(() => ({})) || {};
         }
         if (roles !== false) {
-          ctx.me = await auth(req, env);
+          ctx.me = cx.me;
           if (!ctx.me) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
           if (Array.isArray(roles) && !roles.includes(ctx.me.role)) throw new HttpError(403, 'ไม่มีสิทธิ์ใช้งานส่วนนี้');
         }

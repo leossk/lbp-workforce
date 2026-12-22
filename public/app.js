@@ -29,7 +29,7 @@ const ORG = { hosp: { n: 'โรงพยาบาล', ic: 'hosp', c: 'c-info',
 const WL = [['do', 'ออกใบส่งของ', 'รายการ'], ['inv', 'ออกใบกำกับภาษี / ใบแจ้งหนี้', 'รายการ'], ['po', 'ออกใบจัดซื้อ', 'รายการ'], ['acc', 'รายงานบัญชี', 'รายการ'], ['bid', 'Bidding / ยื่นประมูล', 'งาน'], ['bank', 'ธุรกรรมทางธนาคาร', 'ครั้ง'], ['field', 'ติดต่องานนอกสถานที่', 'ครั้ง'], ['cheque', 'เก็บเช็ค / ประสานงานลูกค้า', 'ครั้ง'], ['debt', 'ติดตามทวงถามหนี้', 'ครั้ง']];
 const LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ลาพักร้อน'];
 
-let ME = null, M = null, VIEW = null, RT = 0, QF = 'open', CF = 'all', CQ = '', VT = 'today', ST = 'people', PV = null, VD = { ty: 'hosp' }, WLC = null, wlTimer = 0;
+let ME = null, M = null, VIEW = null, RT = 0, QF = 'open', CF = 'all', CQ = '', VT = 'today', ST = 'people', PV = null, VD = { ty: 'hosp' }, WLC = null, wlTimer = 0, WLN = 0, wlWait = false;
 const S = {}; // cache ของ view ปัจจุบัน
 
 // ---------- infra ----------
@@ -40,6 +40,7 @@ async function api(path, body, method) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });
+  if (body !== undefined) { ME_P = null; }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && !path.startsWith('/auth') && !path.startsWith('/punch')) { showLogin(); throw new Error(j.error || 'กรุณาเข้าสู่ระบบ'); }
   if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด (' + r.status + ')');
@@ -73,7 +74,7 @@ const stChip = (s) => ({ pending: '<span class="chip c-warn">รออนุม�
 
 // ---------- login ----------
 function showLogin() {
-  ME = null; closeMap(); $('#app').hidden = true; $('#login').hidden = false; closeSheet();
+  ME = null; ME_P = null; CACHE = {}; $('#view').dataset.view = $('#view').dataset.html = ''; closeMap(); $('#app').hidden = true; $('#login').hidden = false; closeSheet();
   const ok = !!window.PublicKeyCredential;
   $('#btn-login').innerHTML = `${ic('finger', 22)} เข้าสู่ระบบ`;
   $('#lgmsg').textContent = ok ? '' : 'เบราว์เซอร์นี้ไม่รองรับ passkey กรุณาใช้ Safari (iPhone) หรือ Chrome (Android) รุ่นล่าสุด';
@@ -114,7 +115,7 @@ async function doRegister() {
 }
 
 async function boot() {
-  try { M = await api('/me'); } catch (e) { return; }
+  try { M = await getMe(); } catch (e) { return; }
   ME = M.me; $('#login').hidden = true; $('#app').hidden = false;
   const h = location.hash.slice(1);
   if (ROLE_VIEWS[ME.role].includes(h)) VIEW = h;
@@ -135,16 +136,27 @@ async function render() {
   const my = ++RT;
   drawNav();
   if (location.hash.slice(1) !== VIEW) history.replaceState(null, '', '#' + VIEW);
-  const v = $('#view');
-  if (v.dataset.view !== VIEW) v.innerHTML = '<div class="skel"></div><div class="skel"></div>';
+  // แสดงข้อมูลล่าสุดที่เคยโหลดทันที แล้วค่อยแทนที่ด้วยข้อมูลใหม่
+  const v = $('#view'), key = [VIEW, VT, ST, QF, CF, CQ, S.stDriver, S.stDay].join('|'), old = CACHE[key];
+  const put = (html) => {
+    v.innerHTML = html; v.dataset.html = key;
+    for (const id in DIRTY) { const e = document.getElementById(id); if (e && v.contains(e)) e.value = DIRTY[id]; }
+    tick(); drawPreview();
+  };
+  if (v.dataset.html !== key) { if (old) put(old); else if (v.dataset.view !== VIEW) v.innerHTML = '<div class="skel"></div><div class="skel"></div>'; }
+  document.body.classList.add('busy');
   try {
     const html = await V[VIEW]();
     if (my !== RT) return;
-    v.innerHTML = html; v.dataset.view = VIEW;
-    for (const id in DIRTY) { const e = document.getElementById(id); if (e && v.contains(e)) e.value = DIRTY[id]; }
-    tick(); drawPreview();
-  } catch (e) { if (my === RT && ME) v.innerHTML = `<div class="card empty"><b>โหลดข้อมูลไม่ได้</b>${esc(e.message)}<button class="btn sec" data-go="${VIEW}">ลองใหม่</button></div>`; }
+    const k2 = [VIEW, VT, ST, QF, CF, CQ, S.stDriver, S.stDay].join('|');
+    if (html !== CACHE[k2] || v.dataset.html !== k2) { CACHE[k2] = html; v.dataset.html = key; put(html); v.dataset.html = k2; }
+    v.dataset.view = VIEW;
+  } catch (e) { if (my === RT && ME) { if (old) toast(e.message); else { v.dataset.html = ''; v.innerHTML = `<div class="card empty"><b>โหลดข้อมูลไม่ได้</b>${esc(e.message)}<button class="btn sec" data-go="${VIEW}">ลองใหม่</button></div>`; } } }
+  if (my === RT) document.body.classList.remove('busy');
 }
+let CACHE = {}, ME_P = null, ME_T = 0;
+// /me ถูกใช้หลายที่: เรียกซ้ำภายใน 2 วินาทีใช้ผลเดิม
+const getMe = () => { if (!ME_P || Date.now() - ME_T > 2000) { ME_T = Date.now(); ME_P = api('/me'); ME_P.catch(() => { ME_P = null; }); } return ME_P; };
 let lastMin = -1;
 function tick() {
   const mn = Math.floor(Date.now() / 60000);
@@ -206,7 +218,7 @@ async function pushHelp() {
     : li([`แตะปุ่มแชร์ ${ic('share', 18)} ของ Safari`, 'เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ เพิ่ม', 'เปิดแอป <b>LBP</b> จากหน้าจอโฮม เข้าสู่ระบบ แล้วแตะ <b>เปิด</b> ที่แถบแจ้งเตือน']) + '<small>ต้องใช้ iOS 16.4 ขึ้นไป</small>'));
 }
 async function showMe() {
-  setMe(await api('/me'));
+  setMe(await getMe());
   const p = PUSH_TXT[await pushState()], c = M.config;
   openSheet(`${shHead(esc(ME.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ME.position || ROLE_TH[ME.role])}</p>
   <ul class="rows"><li><span class="ico">${ic('bell')}</span><span class="m"><b>การแจ้งเตือน</b><small>${p[0]}</small></span>${p[1]}</li>
@@ -237,7 +249,7 @@ function openUrl(u) {
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', async (e) => {
   if (!ME) return;
   if (e.data?.type === 'open') openUrl(e.data.url);
-  if (e.data?.type === 'push') { try { const m = await api('/me'); M.unread = m.unread; refreshBell(); } catch (_) {} }
+  if (e.data?.type === 'push') { try { const m = await getMe(); M.unread = m.unread; refreshBell(); } catch (_) {} }
 });
 addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ME && v !== VIEW && ROLE_VIEWS[ME.role].includes(v)) { VIEW = v; render(); } });
 
@@ -265,22 +277,23 @@ function dayArcs() {
   return { svg: s + `<text x="60" y="260">${min2hm(A)}</text><text x="220" y="260">${min2hm(Z)}</text>`, worked: Math.max(0, w) };
 }
 V.clock = async () => {
-  const [m, st] = await Promise.all([api('/me'), api('/stats')]);
+  const r = ME.role, today = r === 'office' ? [api('/workload'), api('/quotes?f=open')] : r === 'driver' ? [api('/stops')] : [api('/visits'), api('/quotes?f=open')];
+  const [m, st, x, q] = await Promise.all([getMe(), api('/stats'), ...today]);
   setMe(m);
-  const ps = await pushState(), r = ME.role, p = m.punches, c = m.config, nx = m.steps.find((k) => !p[k]);
+  const ps = await pushState(), p = m.punches, c = m.config, nx = m.steps.find((k) => !p[k]);
   const inMin = p.in ? minOf(p.in.at) : 0, late = p.in && inMin > c.start ? inMin - c.start : 0, a = dayArcs();
   const work = [];
   if (r === 'office') {
-    const [w, q] = await Promise.all([api('/workload'), api('/quotes?f=open')]), t = Object.values(w.counts).reduce((x, y) => x + y, 0);
+    const w = x, t = Object.values(w.counts).reduce((x, y) => x + y, 0);
     work.push(lk('data-go="quotes"', 'file', 'ใบเสนอราคา', q.kpi.open ? `รอจัดทำ ${q.kpi.open} ใบ` : 'ไม่มีใบค้าง', q.kpi.over ? `<span class="chip c-bad">เกินเวลา ${q.kpi.over}</span>` : ''));
     work.push(lk('data-go="workload"', 'chart', 'Workload วันนี้', t ? `บันทึกแล้ว ${t} รายการ` : 'ยังไม่ได้บันทึก', w.sentAt ? '<span class="chip c-ok">ส่งแล้ว</span>' : ''));
   }
   if (r === 'driver') {
-    const s = (await api('/stops')).stops, d = s.filter((x) => x.done_at).length, n = s.find((x) => !x.done_at);
+    const s = x.stops, d = s.filter((y) => y.done_at).length, n = s.find((y) => !y.done_at);
     work.push(lk('data-go="route"', 'truck', !s.length ? 'ยังไม่มีใบงานวันนี้' : n ? esc(n.name) : 'ส่งของครบทุกจุดแล้ว', !s.length ? 'จะแจ้งเตือนเมื่อผู้จัดการเพิ่มจุดส่ง' : n ? `จุดถัดไป${n.plan_time ? ' นัด ' + n.plan_time + ' น.' : ''}` : '', s.length ? `<span class="chip">${d}/${s.length} จุด</span>` : ''));
   }
   if (r === 'sales') {
-    const [v, q] = await Promise.all([api('/visits'), api('/quotes?f=open')]), rdy = q.quotes.filter((x) => x.status === 2).length;
+    const v = x, rdy = q.quotes.filter((x) => x.status === 2).length;
     work.push(lk('data-go="visits"', 'pin', 'เยี่ยมลูกค้า', v.visits.length ? `วันนี้ ${v.visits.length} ราย` : 'ยังไม่มีการเช็คอินวันนี้'));
     work.push(lk('data-go="quotes"', 'file', 'ใบเสนอราคา', `กำลังดำเนินการ ${q.quotes.length} ใบ`, rdy ? `<span class="chip c-ok">พร้อมรับ ${rdy}</span>` : ''));
   }
@@ -456,8 +469,9 @@ V.quotes = async () => {
 
 // ---------- workload ----------
 V.workload = async () => {
-  const w = await api('/workload');
-  WLC = { ...w.counts }; S.wl = w;
+  const n0 = WLN, w = await api('/workload');
+  if (WLN === n0 && !wlWait) WLC = { ...w.counts }; // ถ้ากดระหว่างโหลด ให้ยึดตัวเลขบนจอ
+  S.wl = w;
   const tot = WL.reduce((a, x) => a + (WLC[x[0]] || 0), 0);
   const hist = []; for (let i = 6; i >= 0; i--) { const d = dayISO(Date.now() - i * 864e5), h = w.history.find((x) => x.day === d); hist.push([d, i === 0 ? tot : h ? h.total : 0]); }
   const mx = Math.max(...hist.map((h) => h[1]), 1);
@@ -489,7 +503,7 @@ function drawLeave() {
 
 // ---------- manager ----------
 V.dash = async () => {
-  const [d, m] = await Promise.all([api('/dashboard'), api('/me')]);
+  const [d, m] = await Promise.all([api('/dashboard'), getMe()]);
   setMe(m);
   const ps = await pushState(), pe = d.pending, q = d.quotes, cnt = (k) => d.rows.filter((r) => r.cls === k).length;
   const todo = [], chip = (n, c = 'c-warn') => `<span class="chip ${c}">${n}</span>`;
@@ -510,7 +524,7 @@ V.dash = async () => {
   <ul class="rows">${rows.map((r) => `<li><span class="ini">${esc(r.name[0])}</span><div class="m"><b>${esc(r.name)}</b><small>${esc(r.position || ROLE_TH[r.role])}${r.in && r.inZone === 0 && r.role !== 'sales' ? ', สแกนนอกเขต' : ''}</small></div><div class="end">${r.in ? `<b>${hmOf(r.in)}${r.out ? '–' + hmOf(r.out) : ''}</b><br>` : ''}<span class="chip ${r.cls}">${esc(r.status)}</span></div></li>`).join('')}</ul>`) : ''}</div>`;
 };
 V.approve = async () => {
-  const [{ ot }, { audits }, { requests }, { leaves }, m] = await Promise.all([api('/ot'), api('/audits'), api('/device-requests'), api('/leaves?all=1'), api('/me')]);
+  const [{ ot }, { audits }, { requests }, { leaves }, m] = await Promise.all([api('/ot'), api('/audits'), api('/device-requests'), api('/leaves?all=1'), getMe()]);
   setMe(m);
   const pend = (a) => a.filter((x) => x.status === 'pending'), pot = pend(ot), pau = pend(audits), plv = pend(leaves), done = leaves.filter((l) => l.status !== 'pending');
   const sec = (t, a, f) => (a.length ? `<h2>${t} ${a.length}</h2><div class="grid">${a.map(f).join('')}</div>` : '');
@@ -639,9 +653,10 @@ const Act = {
   wl(b) {
     const k = b.dataset.k; WLC[k] = Math.max(0, (WLC[k] || 0) + +b.dataset.d);
     const n = $('#wl-' + k); n.textContent = WLC[k]; n.classList.toggle('z', !WLC[k]); n.previousElementSibling.classList.toggle('z', !WLC[k]); $('#wltot').textContent = WL.reduce((a, x) => a + (WLC[x[0]] || 0), 0);
-    clearTimeout(wlTimer); wlTimer = setTimeout(() => api('/workload', { counts: WLC }).catch((e) => toast(e.message)), 600);
+    WLN++; wlWait = true; clearTimeout(wlTimer); const seq = WLN;
+    wlTimer = setTimeout(() => api('/workload', { counts: WLC }).then(() => { if (seq === WLN) wlWait = false; }).catch((e) => toast(e.message)), 600);
   },
-  async wlsend() { clearTimeout(wlTimer); toast((await api('/workload/send', { counts: WLC })).message); render(); },
+  async wlsend() { clearTimeout(wlTimer); toast((await api('/workload/send', { counts: WLC })).message); wlWait = false; render(); },
   newleave: drawLeave,
   async 'sv-leave'(b) {
     b.disabled = true;

@@ -129,3 +129,8 @@ button.go:active{transform:scale(.96)}.go.early{background:var(--card);color:var
 .mme{position:absolute;z-index:500;right:16px;bottom:30px;width:52px;height:52px}
 .mfoot{display:grid;gap:10px;text-align:center;padding:14px 18px calc(14px + env(safe-area-inset-bottom))}
 @media(min-width:700px){.mfoot .btn{width:min(420px,100%);justify-self:center}}
+
+/* แถบบอกว่ากำลังโหลดข้อมูลใหม่ */
+.busy .top::after{content:"";position:absolute;left:0;bottom:0;width:35%;height:3px;border-radius:3px;background:var(--brand);animation:ld 1s ease-in-out .25s infinite both}@keyframes ld{from{transform:translateX(-110%)}to{transform:translateX(300%)}}
+/* หน้าเปิดแอป ก่อนข้อมูลแรกมาถึง */
+body:has(#login[hidden]):has(#app[hidden])::before{content:"";position:fixed;inset:0;background:url(logo.webp) center/120px no-repeat}
