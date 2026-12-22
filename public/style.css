@@ -140,3 +140,5 @@ body:has(#login[hidden]):has(#app[hidden])::before{content:"";position:fixed;ins
 .trybox{display:grid;gap:12px;padding:16px;border-radius:20px;background:var(--field)}.roles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .roles button{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border:1.5px solid var(--line);border-radius:16px;background:var(--card);font-weight:600;font-size:15px;text-align:start}.roles button.on{border-color:var(--brand);color:var(--brand);background:var(--soft)}
 .acting>*{white-space:nowrap}
+
+.sw{display:flex;align-items:center;gap:16px;cursor:pointer}.sw span{flex:1}.sw input{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:32px;margin:0;border-radius:99px;background:color-mix(in srgb,var(--mute) 35%,transparent);transition:background .15s;cursor:pointer}.sw input::before{content:"";display:block;width:26px;height:26px;margin:3px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:translate .15s}.sw input:checked{background:var(--fill)}.sw input:checked::before{translate:20px 0}

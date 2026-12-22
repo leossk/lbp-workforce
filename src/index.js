@@ -50,7 +50,7 @@ function ensureSchema(env) {
 // ---------- constants & helpers ----------
 const BKK = 7 * 3600e3;               // ประเทศไทย UTC+7 ไม่มี daylight saving
 const DAY_MS = 864e5;
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 90; // ต่ออายุเองทุกครั้งที่เปิดใช้ (ไม่เกินวันละครั้ง)
 const LEAVE_BAL = { 'ลาป่วย': 30, 'ลากิจ': 6, 'ลาพักร้อน': 6 };
 const STEPS = { office: ['in', 'brk', 'back', 'out'], driver: ['in', 'out'], sales: ['in', 'out'], manager: ['in', 'out'] };
 const KIND_TH = { in: 'เข้างาน', brk: 'พักเที่ยง', back: 'กลับเข้างาน', out: 'ออกงาน' };
@@ -101,6 +101,7 @@ function cfg(env) {
     start: hm2min(env.WORK_START || '08:00'), end: hm2min(env.WORK_END || '17:00'),
     lunch: +env.LUNCH_MIN || 60,
     workdays: String(env.WORKDAYS || '1,2,3,4,5').split(',').map(Number),
+    punchFace: env.PUNCH_FACE === '1', // สแกน Face ID ซ้ำทุกครั้งที่ลงเวลา (ปิดเป็นค่าเริ่มต้น)
     selfieRate: env.SELFIE_RATE === undefined ? 0.2 : +env.SELFIE_RATE,
     slaMs: (+env.QUOTE_SLA_HOURS || 4) * 3600e3,
     retention: +env.SELFIE_RETENTION_DAYS || 90,
@@ -158,7 +159,7 @@ function cookie(req, name) {
 // อ่านค่าบริษัท + ผู้ใช้ปัจจุบันในรอบเดียว
 async function context(req, env) {
   const [conf, me] = await multi(env, ["SELECT value FROM settings WHERE key = 'company'"],
-    [`SELECT e.id, e.name, e.role, e.position, s.credential_id
+    [`SELECT e.id, e.name, e.role, e.position, s.credential_id, s.expires
       FROM sessions s JOIN employees e ON e.id = s.employee_id
       JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
       WHERE s.token = ? AND s.expires > ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now()]);
@@ -168,6 +169,13 @@ async function newSession(env, empId, credId) {
   const token = rid(32);
   await run(env, 'INSERT INTO sessions (token, employee_id, credential_id, expires) VALUES (?,?,?,?)', token, empId, credId, Date.now() + SESSION_DAYS * DAY_MS);
   return `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+}
+// ใช้งานอยู่เรื่อย ๆ ไม่ต้องเข้าสู่ระบบใหม่
+async function renewSession(env, req, me) {
+  if (me.expires - Date.now() > (SESSION_DAYS - 1) * DAY_MS) return {};
+  const t = cookie(req, 'sid');
+  await run(env, 'UPDATE sessions SET expires = ? WHERE token = ?', Date.now() + SESSION_DAYS * DAY_MS, t);
+  return { 'set-cookie': `sid=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` };
 }
 async function saveChallenge(env, challenge, purpose, empId = null, data = null) {
   const id = rid(16);
@@ -275,7 +283,7 @@ A.logout = async ({ env, req }) => {
   return json({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
 };
 
-A.me = async ({ env, me }) => {
+A.me = async ({ env, me, req }) => {
   const c = cfg(env), now = Date.now(), day = dayOf(now);
   const [[p, [cred], [dr], [cnt]], vapid] = await Promise.all([multi(env,
     ['SELECT kind, at, in_zone, selfie_key IS NOT NULL AS selfie FROM punches WHERE employee_id = ? AND day = ?', me.id, day],
@@ -287,7 +295,7 @@ A.me = async ({ env, me }) => {
       + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
     me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role },
-    config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, slaMs: c.slaMs },
+    config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
     device: cred ? { label: cred.device_label, since: cred.created_at } : null,
@@ -298,10 +306,10 @@ A.me = async ({ env, me }) => {
     siteSet: !!env.SITE_SET || !(c.officeLat === 13.7563 && c.officeLng === 100.5018),
     pending: me.role === 'manager' ? cnt.pending : 0,
     unread: cnt.unread,
-  });
+  }, 200, await renewSession(env, req, me));
 };
 
-// ---------- punch (passkey + GPS + random selfie) ----------
+// ---------- punch (เครื่องที่ลงทะเบียน + GPS + random selfie, เลือกให้สแกน passkey ซ้ำได้) ----------
 async function nextKind(env, me, day) {
   const done = (await all(env, 'SELECT kind FROM punches WHERE employee_id = ? AND day = ?', me.id, day)).map((r) => r.kind);
   return STEPS[me.role].find((k) => !done.includes(k)) || null;
@@ -319,26 +327,33 @@ A.punchOptions = async ({ env, url, me, body }) => {
   if (lat === null) reason = 'ไม่มีสัญญาณ GPS';
   else if (zoneRequired && !inZone) reason = `สแกนนอกเขตบริษัท (ห่าง ${d} ม.)`;
   else if (Math.random() < c.selfieRate) reason = 'สุ่มตรวจ';
+  // ถูกสุ่มแล้วกดยกเลิกเพื่อเริ่มใหม่ ก็ยังต้องถ่าย
+  else if (await one(env, `SELECT 1 FROM challenges WHERE employee_id = ? AND purpose = 'punch' AND json_extract(data,'$.reason') = 'สุ่มตรวจ'
+    AND json_extract(data,'$.kind') = ? AND json_extract(data,'$.day') = ?`, me.id, kind, day)) reason = 'สุ่มตรวจ';
+  const data = { kind, day, lat, lng, acc, dist: d, inZone, zoneRequired, reason, face: c.punchFace };
+  const info = { selfie: !!reason, reason, inZone: !!inZone, distance: d, zoneRequired };
+  // ปกติ: เซสชันผูกกับ passkey ของเครื่องที่ลงทะเบียนอยู่แล้ว ไม่ต้องสแกนซ้ำ
+  if (!c.punchFace) return json({ challengeId: await saveChallenge(env, rid(16), 'punch', me.id, data), options: null, ...info });
   const creds = await all(env, 'SELECT id, transports FROM credentials WHERE employee_id = ? AND revoked = 0', me.id);
   const options = await generateAuthenticationOptions({
     rpID: url.hostname, userVerification: 'required',
     allowCredentials: creds.map((x) => ({ id: x.id, transports: JSON.parse(x.transports || '[]') })),
   });
-  const challengeId = await saveChallenge(env, options.challenge, 'punch', me.id, { kind, lat, lng, acc, dist: d, inZone, zoneRequired, reason });
-  return json({ challengeId, options, selfie: !!reason, reason, inZone: !!inZone, distance: d, zoneRequired });
+  const challengeId = await saveChallenge(env, options.challenge, 'punch', me.id, data);
+  return json({ challengeId, options, ...info });
 };
 
 A.punch = async (ctx) => {
   const { env, url, me, body } = ctx;
   const c = cfg(env);
   const ch = await takeChallenge(env, body.challengeId, 'punch', me.id);
-  const cred = await verifyAssertion(env, url, body.response, ch.challenge, me.id);
+  const credId = ch.data.face ? (await verifyAssertion(env, url, body.response, ch.challenge, me.id)).id : me.credential_id;
   const x = ch.data, now = Date.now(), day = dayOf(now), m = minOf(now);
   if ((await nextKind(env, me, day)) !== x.kind) bad('สแกนรายการนี้ไปแล้ว');
   if (x.reason && !body.photo) bad('ต้องถ่ายเซลฟี่ก่อนบันทึก');
   const selfieKey = x.reason ? await putPhoto(env, 'selfie', me.id, body.photo, 600_000) : null;
   const r = await run(env, `INSERT INTO punches (employee_id, day, kind, at, lat, lng, acc, dist_m, in_zone, credential_id, selfie_key)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`, me.id, day, x.kind, now, x.lat, x.lng, x.acc, x.dist, x.inZone, cred.id, selfieKey);
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`, me.id, day, x.kind, now, x.lat, x.lng, x.acc, x.dist, x.inZone, credId, selfieKey);
   const punchId = r.meta.last_row_id;
   if (x.reason) await run(env, 'INSERT INTO audits (employee_id, punch_id, kind, at, reason, photo_key) VALUES (?,?,?,?,?,?)', me.id, punchId, x.kind, now, x.reason, selfieKey);
   if (x.reason && x.reason !== 'สุ่มตรวจ') later(ctx, toManagers(env, { title: 'สแกนผิดปกติ', body: `${me.name} สแกน${KIND_TH[x.kind]} ${min2hm(m)} · ${x.reason}`, url: '/#approve' }));
@@ -398,7 +413,7 @@ A.clearTest = async ({ env, me }) => {
 };
 A.settings = async ({ env }) => {
   const c = cfg(env);
-  return json({ lat: c.officeLat, lng: c.officeLng, radius: c.officeR, start: min2hm(c.start), end: min2hm(c.end), lunch: c.lunch, workdays: c.workdays, saved: !!env.SITE_SET });
+  return json({ lat: c.officeLat, lng: c.officeLng, radius: c.officeR, start: min2hm(c.start), end: min2hm(c.end), lunch: c.lunch, workdays: c.workdays, punchFace: c.punchFace, saved: !!env.SITE_SET });
 };
 A.saveSettings = async ({ env, body }) => {
   const lat = num(body.lat), lng = num(body.lng), radius = num(body.radius), lunch = num(body.lunch);
@@ -411,7 +426,7 @@ A.saveSettings = async ({ env, body }) => {
   if (!wd.length) bad('เลือกวันทำงานอย่างน้อย 1 วัน');
   await run(env, "INSERT OR REPLACE INTO settings (key, value) VALUES ('company', ?)", JSON.stringify({
     OFFICE_LAT: String(lat), OFFICE_LNG: String(lng), OFFICE_RADIUS_M: String(Math.round(radius)),
-    WORK_START: body.start, WORK_END: body.end, LUNCH_MIN: String(Math.round(lunch)), WORKDAYS: wd.join(','),
+    WORK_START: body.start, WORK_END: body.end, LUNCH_MIN: String(Math.round(lunch)), WORKDAYS: wd.join(','), PUNCH_FACE: body.punchFace ? '1' : '0',
   }));
   return json({ ok: true, message: 'บันทึกการตั้งค่าแล้ว' });
 };
@@ -815,7 +830,7 @@ async function daily(env) {
   await env.DB.batch([
     env.DB.prepare('UPDATE audits SET photo_key = NULL WHERE photo_key < ?').bind('selfie/' + cutoff),
     env.DB.prepare('UPDATE punches SET selfie_key = NULL WHERE selfie_key < ?').bind('selfie/' + cutoff),
-    env.DB.prepare('DELETE FROM challenges WHERE expires < ?').bind(now),
+    env.DB.prepare('DELETE FROM challenges WHERE expires < ?').bind(now - DAY_MS),
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now),
   ]);
 }

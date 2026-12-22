@@ -232,7 +232,7 @@ async function showMe() {
   <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
   ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
   <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ ล้างก่อนเริ่มใช้งานจริง</small><button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button></div>`}
-  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>ใช้ Face ID หรือลายนิ้วมือของเครื่อง บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
+  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบครั้งเดียว จากนั้นลงเวลาได้เลยบนเครื่องนี้'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
   <button class="btn no full" data-act="logout">ออกจากระบบ</button>`);
 }
 async function enablePush() {
@@ -334,7 +334,9 @@ async function startPunch(kind) {
   const pos = await getPos();
   if (PV !== my) return;
   try { Object.assign(my, await api('/punch/options', { kind, ...pos })); } catch (e) { if (PV === my) closeSheet(); toast(e.message); return; }
-  if (PV === my) verifyPasskey(true); // เรียก Face ID ต่อทันที ไม่ต้องแตะซ้ำ ถ้าเครื่องไม่ยอมจะแสดงปุ่มแทน
+  if (PV !== my) return;
+  if (!my.options) { if (my.selfie) { my.step = 2; drawVerify(); } else await finishPunch(); return; }
+  verifyPasskey(true); // เรียก Face ID ต่อทันที ไม่ต้องแตะซ้ำ ถ้าเครื่องไม่ยอมจะแสดงปุ่มแทน
 }
 async function verifyPasskey(auto) {
   const my = PV; my.step = 1.5; my.err = null; drawVerify();
@@ -559,6 +561,7 @@ V.staff = async () => {
     <label class="f">พิกัด<input id="cf-ll" value="${c.lat}, ${c.lng}" autocomplete="off"><small>หรือคัดลอกจาก Google Maps มาวาง</small></label><label class="f">รัศมีที่นับว่าอยู่ในบริษัท (เมตร)<input id="cf-r" type="number" inputmode="numeric" value="${c.radius}"></label>`)}
     ${card('เวลาทำงาน', `<div class="f2"><label class="f">เข้างาน<input id="cf-s" type="time" value="${c.start}"></label><label class="f">เลิกงาน<input id="cf-e" type="time" value="${c.end}"></label></div><label class="f">พักเที่ยง (นาที)<input id="cf-l" type="number" inputmode="numeric" value="${c.lunch}"></label>
     <div class="f">วันทำงาน<div class="days">${[[1, 'จ'], [2, 'อ'], [3, 'พ'], [4, 'พฤ'], [5, 'ศ'], [6, 'ส'], [0, 'อา']].map((d) => `<label><input type="checkbox" data-wd="${d[0]}" ${c.workdays.includes(d[0]) ? 'checked' : ''}>${d[1]}</label>`).join('')}</div></div>`)}
+    ${card('การยืนยันตัวตน', `<label class="sw"><span><b>สแกน Face ID ทุกครั้งที่ลงเวลา</b><small>ปิดไว้: แตะครั้งเดียวจบ ใช้ GPS กับสุ่มเซลฟี่ตรวจแทน</small></span><input type="checkbox" role="switch" data-cfface ${c.punchFace ? 'checked' : ''}></label>`)}
     <button class="btn big" data-act="saveset">บันทึกการตั้งค่า</button>`;
   }
   if (ST === 'jobs') {
@@ -627,7 +630,7 @@ const Act = {
   },
   async saveset() {
     const ll = $('#cf-ll').value.split(',').map((x) => x.trim());
-    const r = await api('/settings', { lat: ll[0], lng: ll[1], radius: $('#cf-r').value, start: $('#cf-s').value, end: $('#cf-e').value, lunch: $('#cf-l').value, workdays: [...document.querySelectorAll('[data-wd]:checked')].map((x) => +x.dataset.wd) });
+    const r = await api('/settings', { lat: ll[0], lng: ll[1], radius: $('#cf-r').value, start: $('#cf-s').value, end: $('#cf-e').value, lunch: $('#cf-l').value, workdays: [...document.querySelectorAll('[data-wd]:checked')].map((x) => +x.dataset.wd), punchFace: $('[data-cfface]').checked });
     for (const k in DIRTY) if (k.startsWith('cf-')) delete DIRTY[k];
     toast(r.message); render();
   },
