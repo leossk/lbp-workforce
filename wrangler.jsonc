@@ -40,7 +40,7 @@
     "QUOTE_SLA_HOURS": "4",
     "SELFIE_RETENTION_DAYS": "90",
     // Web Push: ระบบสร้างกุญแจให้อัตโนมัติครั้งแรกและเก็บใน D1
-    "VAPID_SUBJECT": "mailto:admin@example.com"
+    "VAPID_SUBJECT": "https://lbp-workforce.yuparatp.workers.dev"
   },
   "observability": { "enabled": true }
 }

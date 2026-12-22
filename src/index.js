@@ -578,7 +578,7 @@ A.dailyReport = async ({ env, me, body }) => {
 
 // ---------- quotes ----------
 async function quoteAlert(env, code, sales, org) {
-  return notify(env, await idsByRole(env, 'office'), { title: 'คำขอใบเสนอราคาใหม่', body: `${code} · ${org} (ขอโดย ${sales})`, url: '/#quotes' });
+  return notify(env, await idsByRole(env, 'office', 'manager'), { title: 'คำขอใบเสนอราคาใหม่', body: `${code} · ${org} (ขอโดย ${sales})`, url: '/#quotes' });
 }
 async function newQuote(env, salesId, contactId, type, customer, items, need) {
   const r = await run(env, 'INSERT INTO quotes (sales_id, contact_id, org_type, customer, items, need, requested_at) VALUES (?,?,?,?,?,?,?)',
@@ -743,7 +743,8 @@ A.decideDevice = async ({ env, params, body }) => {
 const ROLE_NAME = { office: ' Office ', driver: 'พนักงานขับรถ', sales: ' Sales ', manager: 'ผู้จัดการ' };
 A.employees = async ({ env }) => {
   const rows = await all(env, `SELECT e.id, e.name, e.role, e.position, e.phone, e.active, e.invite_code, e.invite_expires,
-    c.device_label, c.created_at AS device_since, c.last_used, (SELECT COUNT(*) FROM contacts k WHERE k.owner_id = e.id) AS contacts FROM employees e
+    c.device_label, c.created_at AS device_since, c.last_used, (SELECT COUNT(*) FROM contacts k WHERE k.owner_id = e.id) AS contacts,
+    (SELECT COUNT(*) FROM push_subscriptions p WHERE p.employee_id = e.id AND p.fails = 0) AS push FROM employees e
     LEFT JOIN credentials c ON c.employee_id = e.id AND c.revoked = 0 ORDER BY e.active DESC, e.role, e.name`);
   return json({ employees: rows.map((r) => ({ ...r, invite_code: r.invite_expires > Date.now() ? r.invite_code : null })) });
 };
@@ -883,7 +884,7 @@ async function pushTo(env, ids, msg) {
     try { st = await sendPush(s, { title: msg.title, body: msg.body || '', url: msg.url || '/', tag: msg.tag || undefined }, { jwk: vapid.privateJwk, subject: env.VAPID_SUBJECT || 'mailto:admin@example.com' }); } catch (e) { console.error('push', e); }
     if (st === 404 || st === 410) await run(env, 'DELETE FROM push_subscriptions WHERE id = ?', s.id);
     else if (st >= 200 && st < 300) await run(env, 'UPDATE push_subscriptions SET last_ok = ?, fails = 0 WHERE id = ?', Date.now(), s.id);
-    else await run(env, 'UPDATE push_subscriptions SET fails = fails + 1 WHERE id = ?', s.id);
+    else { console.error('push status', st, new URL(s.endpoint).host); await run(env, 'UPDATE push_subscriptions SET fails = fails + 1 WHERE id = ?', s.id); }
   }));
 }
 const later = (ctx, p) => ctx.exec.waitUntil(p.catch((e) => console.error('notify', e)));
@@ -905,8 +906,12 @@ A.unsubscribe = async ({ env, me, body }) => {
 A.pushTest = async ({ env, me }) => {
   const n = (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ?', me.id)).n;
   if (!n) bad('เครื่องนี้ยังไม่ได้เปิดการแจ้งเตือน');
+  const t0 = Date.now();
   await notify(env, [me.id], { title: 'ทดสอบการแจ้งเตือน', body: `สวัสดีคุณ${me.name.split(' ')[0]} การแจ้งเตือนของ LBP Workforce ใช้งานได้แล้ว`, url: '/' });
-  return json({ ok: true, message: 'ส่งแจ้งเตือนทดสอบแล้ว' });
+  // รายงานผลจริงจากผู้ให้บริการ push ไม่ใช่แค่ว่าสั่งส่งแล้ว
+  const okN = (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ? AND last_ok >= ?', me.id, t0)).n;
+  if (!okN) bad('ส่งไม่ถึงเครื่องนี้ ปิดแอปแล้วเปิดใหม่ จากนั้นลองอีกครั้ง');
+  return json({ ok: true, message: 'ส่งถึงเครื่องแล้ว ควรเห็นแจ้งเตือนภายในไม่กี่วินาที' });
 };
 A.notifications = async ({ env, me }) => {
   const rows = await all(env, 'SELECT id, title, body, url, at, read_at FROM notifications WHERE employee_id = ? ORDER BY at DESC LIMIT 50', me.id);

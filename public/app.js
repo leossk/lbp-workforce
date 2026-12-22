@@ -191,6 +191,7 @@ const shHead = (t) => `<div class="ch"><h2>${t}</h2><button class="link" data-ac
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const unb64u = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
+let SYNC = 0;
 async function pushState() {
   if (!M.vapidPublicKey) return 'off';
   if (isIOS() && !standalone()) return 'ios-install';
@@ -198,9 +199,15 @@ async function pushState() {
   if (Notification.permission === 'denied') return 'denied';
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');
-    const sub = reg && (await reg.pushManager.getSubscription());
+    let sub = reg && (await reg.pushManager.getSubscription());
     if (sub && Notification.permission === 'granted') {
-      if (!M.pushCount) await api('/push/subscribe', { ...sub.toJSON(), device: devLabel() }).catch(() => {});
+      // ครั้งแรกของการเปิดแอปแต่ละรอบ: ส่งข้อมูลเครื่องให้เซิร์ฟเวอร์อีกครั้ง และสมัครใหม่ถ้ากุญแจไม่ตรง
+      if (!M.pushCount || SYNC !== ME.id) {
+        SYNC = ME.id;
+        const k = sub.options?.applicationServerKey, want = unb64u(M.vapidPublicKey);
+        if (k && String(new Uint8Array(k)) !== String(want)) { await sub.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want }); }
+        await api('/push/subscribe', { ...sub.toJSON(), device: devLabel() }).catch(() => { SYNC = 0; });
+      }
       return 'on';
     }
   } catch (e) { /* ignore */ }
@@ -573,12 +580,12 @@ V.staff = async () => {
   }
   const { employees } = await api('/employees'); S.emps = employees;
   return `${top}<button class="btn big" data-act="newemp">${ic('plus')} เพิ่มพนักงาน</button>
-  <section class="card"><ul class="rows">${employees.map((e) => `<li><button class="lk" data-act="emp" data-id="${e.id}"><span class="ini">${esc(e.name[0])}</span><span class="m"><b>${esc(e.name)}</b><small>${esc(e.position || ROLE_TH[e.role])}</small></span>${!e.active ? '<span class="chip">ปิดใช้งาน</span>' : e.device_label ? '' : '<span class="chip c-warn">รอลงทะเบียน</span>'}${ic('next', 18)}</button></li>`).join('')}</ul></section>`;
+  <section class="card"><ul class="rows">${employees.map((e) => `<li><button class="lk" data-act="emp" data-id="${e.id}"><span class="ini">${esc(e.name[0])}</span><span class="m"><b>${esc(e.name)}</b><small>${esc(e.position || ROLE_TH[e.role])}${e.active && e.device_label && !e.push ? ' (ยังไม่เปิดแจ้งเตือน)' : ''}</small></span>${!e.active ? '<span class="chip">ปิดใช้งาน</span>' : e.device_label ? '' : '<span class="chip c-warn">รอลงทะเบียน</span>'}${ic('next', 18)}</button></li>`).join('')}</ul></section>`;
 };
 function showEmp(id) {
   const e = S.emps.find((x) => x.id === id), others = S.emps.filter((x) => x.role === 'sales' && x.active && x.id !== id);
   openSheet(`${shHead(esc(e.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ROLE_TH[e.role])}${e.position && e.position !== ROLE_TH[e.role] ? ', ' + esc(e.position) : ''}${e.phone ? ', ' + esc(e.phone) : ''}</p>
-  ${e.device_label ? `<p class="note">ใช้ ${esc(e.device_label)} ลงทะเบียน ${whenOf(e.device_since)}</p>` : e.invite_code ? `<div class="code">${esc(e.invite_code)}</div><button class="btn" data-act="copycode" data-code="${esc(e.invite_code)}">คัดลอกรหัสเชิญ</button>` : '<p class="note w">ยังไม่ได้ลงทะเบียน และรหัสเชิญหมดอายุแล้ว</p>'}
+  ${e.device_label ? `<p class="note">ใช้ ${esc(e.device_label)} ลงทะเบียน ${whenOf(e.device_since)}<br>${e.push ? 'เปิดรับการแจ้งเตือนแล้ว' : 'ยังไม่เปิดการแจ้งเตือน ให้เจ้าตัวแตะวงกลมชื่อมุมขวาบน แล้วเปิดการแจ้งเตือน'}</p>` : e.invite_code ? `<div class="code">${esc(e.invite_code)}</div><button class="btn" data-act="copycode" data-code="${esc(e.invite_code)}">คัดลอกรหัสเชิญ</button>` : '<p class="note w">ยังไม่ได้ลงทะเบียน และรหัสเชิญหมดอายุแล้ว</p>'}
   <button class="btn sec" data-act="reinvite" data-id="${e.id}" data-name="${esc(e.name)}">${e.device_label ? 'รีเซ็ตเครื่องและออกรหัสใหม่' : 'ออกรหัสเชิญใหม่'}</button>
   ${e.id !== ME.id && e.active ? `<button class="btn sec" data-act="chrole" data-id="${e.id}" data-r="${e.role}" data-name="${esc(e.name)}" data-pos="${esc(e.position || '')}" data-n="${e.contacts}">เปลี่ยนตำแหน่ง</button>` : ''}
   ${e.contacts && others.length ? `<label class="f">โอนรายชื่อลูกค้าให้<select id="tr-to">${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label><button class="btn sec" data-act="transfer" data-id="${e.id}">โอนรายชื่อทั้งหมด</button>` : ''}
@@ -765,6 +772,21 @@ document.addEventListener('input', (e) => {
 $('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov' && !(PV && PV.step >= 2.5)) closeSheet(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !MP && !$('#ov').classList.contains('on')) render(); });
+
+// เปิดแอปค้างไว้: ตรวจแจ้งเตือนใหม่ทุก 1 นาที เผื่อไม่ได้เปิด push
+setInterval(async () => {
+  if (document.hidden || !ME || !navigator.onLine) return;
+  const was = M.unread, id = ME.id;
+  try {
+    const m = await getMe();
+    if (!ME || ME.id !== id) return;
+    setMe(m);
+    if (m.unread > was) {
+      toast(`มีแจ้งเตือนใหม่ ${m.unread - was} รายการ แตะกระดิ่งเพื่อดู`);
+      if (!MP && !$('#ov').classList.contains('on') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) render();
+    }
+  } catch (e) { /* ลองใหม่รอบหน้า */ }
+}, 60000);
 
 boot().then(() => { if (!ME) showLogin(); });
 }
