@@ -9,10 +9,11 @@
   // หน้าเว็บ (public/) เสิร์ฟเป็น static assets ฟรีไม่จำกัด — /api/* ส่งเข้า Worker
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
 
-  // ฐานข้อมูล D1 — ไม่ต้องใส่ database_id: wrangler deploy สร้างให้อัตโนมัติ
-  // และระบบสร้างตารางเองตอนเริ่มทำงาน (ไฟล์ใน migrations/)
+  // ฐานข้อมูล D1 อยู่ภูมิภาค Asia-Pacific (สร้างเองเพื่อกำหนดที่ตั้ง) ระบบสร้างตารางเองตอนเริ่มทำงาน
+  // OLD_DB = ฐานเดิมที่ยุโรป ใช้คัดลอกข้อมูลครั้งเดียว ลบบรรทัดนี้ได้หลังย้ายเสร็จ
   "d1_databases": [
-    { "binding": "DB", "database_name": "lbp-db", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "lbp-db-asia", "database_id": "3c3758bd-2fad-45b9-ad08-8633db28ea84", "migrations_dir": "migrations" },
+    { "binding": "OLD_DB", "database_name": "lbp-db" }
   ],
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
 

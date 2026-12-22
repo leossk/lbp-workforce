@@ -13,16 +13,36 @@ import m0004 from '../migrations/0004_photos.sql';
 
 // สร้าง / อัปเดตตารางอัตโนมัติ (ไม่ต้องรันคำสั่ง migrations เอง) — ทุกคำสั่งเป็น IF NOT EXISTS จึงรันซ้ำได้
 const MIGRATIONS = [m0001, m0002, m0003, m0004];
+// ย้ายข้อมูลจากฐานเดิม (OLD_DB) ครั้งเดียว ก่อนเปิดให้ใช้งาน — INSERT OR IGNORE จึงทำซ้ำได้ ถ้าไม่สำเร็จจะไม่เปิดระบบด้วยฐานว่าง
+const COPY = ['employees', 'credentials', 'sessions', 'punches', 'stops', 'ot_requests', 'contacts', 'visits', 'quotes', 'workload', 'reports', 'leaves', 'audits', 'device_requests', 'push_subscriptions', 'notifications', 'jobs', 'settings'];
+async function copyOld(env) {
+  if (!env.OLD_DB) return;
+  if (await env.DB.prepare("SELECT 1 FROM settings WHERE key = 'copied_from_old'").first()) return;
+  const old = await env.OLD_DB.batch([...COPY, 'photos'].map((t) => env.OLD_DB.prepare(`SELECT * FROM ${t}`)));
+  if (!old[0].results.length) throw new Error('copy: ฐานข้อมูลเดิมไม่มีพนักงาน หยุดการย้าย');
+  const st = [];
+  COPY.forEach((t, i) => {
+    const rows = old[i].results; if (!rows.length) return;
+    const cols = Object.keys(rows[0]);
+    for (let k = 0; k < rows.length; k += 500) st.push(env.DB.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(',')}) SELECT ${cols.map((c) => `json_extract(value,'$.${c}')`).join(',')} FROM json_each(?)`).bind(JSON.stringify(rows.slice(k, k + 500))));
+  });
+  await env.DB.batch(st);
+  for (const p of old[COPY.length].results) await env.DB.prepare('INSERT OR IGNORE INTO photos (key, mime, data, created_at) VALUES (?,?,?,?)').bind(p.key, p.mime, new Uint8Array(p.data), p.created_at).run();
+  const chk = await env.DB.prepare('SELECT COUNT(*) AS n FROM employees').first();
+  if (chk.n < old[0].results.length) throw new Error('copy: จำนวนพนักงานไม่ครบ');
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('copied_from_old', ?)").bind(String(Date.now())).run();
+}
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) schemaReady = (async () => {
     const v = await env.DB.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first().catch(() => null);
-    if (v && +v.value >= MIGRATIONS.length) return;
+    if (v && +v.value >= MIGRATIONS.length) return copyOld(env);
     for (const sql of MIGRATIONS) {
       const stmts = sql.replace(/--[^\n]*/g, '').split(';').map((x) => x.trim()).filter(Boolean);
       await env.DB.batch(stmts.map((x) => env.DB.prepare(x)));
     }
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)").bind(String(MIGRATIONS.length)).run();
+    await copyOld(env);
   })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
 }
