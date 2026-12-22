@@ -163,10 +163,11 @@ async function context(req, env) {
       FROM sessions s JOIN employees e ON e.id = s.employee_id
       JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
       WHERE s.token = ? AND s.expires > ? AND s.expires <= ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now(), Date.now() + sessionMs(env)]);
+  if (me[0]) me[0].linked = (cookie(req, 'sid') || '').startsWith('pc.');
   return { env: applySettings(env, conf[0]), me: me[0] || null };
 }
-async function newSession(env, empId, credId) {
-  const token = rid(32);
+async function newSession(env, empId, credId, linked = false) {
+  const token = (linked ? 'pc.' : '') + rid(32); // pc. = เข้าด้วยรหัสจากมือถือ ใช้ลงเวลาไม่ได้
   await run(env, 'INSERT INTO sessions (token, employee_id, credential_id, expires) VALUES (?,?,?,?)', token, empId, credId, Date.now() + sessionMs(env));
   return `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sessionMs(env) / 1000}`;
 }
@@ -270,6 +271,35 @@ A.login = async ({ env, url, body }) => {
   return json({ ok: true }, 200, { 'set-cookie': await newSession(env, e.id, cred.id) });
 };
 
+// เข้าใช้บนคอมพิวเตอร์โดยไม่ใช้ Bluetooth: สแกน passkey บนมือถือ → ได้รหัสครั้งเดียว 5 นาที → พิมพ์บนคอม
+const phoneOnly = (me) => { if (me.linked) throw new HttpError(403, 'ทำได้จากมือถือที่ลงทะเบียนไว้เท่านั้น'); };
+A.linkOptions = async ({ env, url, me }) => {
+  phoneOnly(me);
+  const options = await generateAuthenticationOptions({ rpID: url.hostname, userVerification: 'required', allowCredentials: [{ id: me.credential_id }] });
+  return json({ challengeId: await saveChallenge(env, options.challenge, 'linkgen', me.id), options });
+};
+A.linkCode = async ({ env, url, me, body }) => {
+  phoneOnly(me);
+  const ch = await takeChallenge(env, body.challengeId, 'linkgen', me.id);
+  const cred = await verifyAssertion(env, url, body.response, ch.challenge, me.id);
+  const code = inviteCode();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM challenges WHERE employee_id = ? AND purpose = 'link'").bind(me.id),
+    env.DB.prepare('INSERT INTO challenges (id, challenge, employee_id, purpose, data, expires) VALUES (?,?,?,?,?,?)')
+      .bind('link:' + code, '-', me.id, 'link', JSON.stringify({ cred: cred.id }), Date.now() + 5 * 60e3),
+  ]);
+  return json({ code });
+};
+A.linkLogin = async (ctx) => {
+  const { env, body } = ctx;
+  const raw = str(body.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const row = raw.length === 8 ? await env.DB.prepare("DELETE FROM challenges WHERE id = ? AND purpose = 'link' RETURNING *").bind(`link:${raw.slice(0, 4)}-${raw.slice(4)}`).first() : null;
+  const ok = row && row.expires > Date.now() && await one(env, 'SELECT c.id FROM credentials c JOIN employees e ON e.id = c.employee_id WHERE c.id = ? AND c.revoked = 0 AND e.id = ? AND e.active = 1', JSON.parse(row.data).cred, row.employee_id);
+  if (!ok) { await new Promise((z) => setTimeout(z, 800)); throw new HttpError(403, 'รหัสไม่ถูกต้องหรือหมดอายุ ขอรหัสใหม่จากมือถือ'); }
+  later(ctx, notify(env, [row.employee_id], { title: 'มีการเข้าใช้บนเครื่องอื่น', body: `${str(body.device, 40) || 'คอมพิวเตอร์'} เข้าระบบด้วยรหัสของคุณ ถ้าไม่ใช่คุณ ให้แจ้งผู้จัดการทันที`, url: '/' }));
+  return json({ ok: true }, 200, { 'set-cookie': await newSession(env, row.employee_id, ok.id, true) });
+};
+
 A.logout = async ({ env, req }) => {
   const t = cookie(req, 'sid');
   if (t) await run(env, 'DELETE FROM sessions WHERE token = ?', t);
@@ -288,7 +318,7 @@ A.me = async ({ env, me }) => {
       (SELECT COUNT(*) FROM ot_requests WHERE status='pending') + (SELECT COUNT(*) FROM leaves WHERE status='pending')
       + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
-    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role, canClear: !cnt.hist },
+    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role, linked: me.linked, canClear: !cnt.hist },
     config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, sessionH: sessionMs(env) / 3600e3, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
@@ -310,6 +340,7 @@ async function nextKind(env, me, day) {
 }
 
 A.punchOptions = async ({ env, url, me, body }) => {
+  phoneOnly(me);
   const c = cfg(env), day = dayOf(Date.now());
   const kind = await nextKind(env, me, day);
   if (!kind || kind !== body.kind) bad('ลำดับการสแกนไม่ถูกต้อง กรุณารีเฟรชหน้า');
@@ -339,6 +370,7 @@ A.punchOptions = async ({ env, url, me, body }) => {
 
 A.punch = async (ctx) => {
   const { env, url, me, body } = ctx;
+  phoneOnly(me);
   const c = cfg(env);
   const ch = await takeChallenge(env, body.challengeId, 'punch', me.id);
   const credId = ch.data.face ? (await verifyAssertion(env, url, body.response, ch.challenge, me.id)).id : me.credential_id;
@@ -483,6 +515,7 @@ async function ownStop(env, me, id) {
   return s;
 }
 A.arrive = async ({ env, me, params, body }) => {
+  phoneOnly(me);
   const s = await ownStop(env, me, params[0]);
   if (s.arr_at) bad('เช็คอินจุดนี้แล้ว');
   if (!(await one(env, "SELECT 1 FROM punches WHERE employee_id = ? AND day = ? AND kind = 'in'", me.id, s.day))) bad('กรุณาสแกนเข้างานก่อน');
@@ -494,6 +527,7 @@ A.arrive = async ({ env, me, params, body }) => {
   return json({ ok: true, message: d === null ? `เช็คอินถึง ${s.name} แล้ว` : d <= c.stopR ? `เช็คอินถึง ${s.name} · อยู่ในรัศมี ${d} ม.` : `เช็คอินแล้ว แต่ห่างจุดส่ง ${d} ม. ระบบติดธงให้ผู้จัดการ` });
 };
 A.stopDone = async ({ env, me, params, body }) => {
+  phoneOnly(me);
   const s = await ownStop(env, me, params[0]);
   if (!s.arr_at) bad('เช็คอินถึงจุดก่อน'); if (s.done_at) bad('ส่งของจุดนี้แล้ว');
   if (!body.photo) bad('ถ่ายรูปใบส่งของที่ลูกค้าลงนามก่อน');
@@ -971,6 +1005,9 @@ const routes = [
   ['POST', /^\/api\/auth\/login-options$/, A.loginOptions, false],
   ['POST', /^\/api\/auth\/login$/, A.login, false],
   ['POST', /^\/api\/auth\/logout$/, A.logout, false],
+  ['POST', /^\/api\/auth\/link-options$/, A.linkOptions, true],
+  ['POST', /^\/api\/auth\/link-code$/, A.linkCode, true],
+  ['POST', /^\/api\/auth\/link$/, A.linkLogin, false],
   ['GET', /^\/api\/me$/, A.me, true],
   ['GET', /^\/api\/stats$/, A.stats, true],
   ['POST', /^\/api\/punch\/options$/, A.punchOptions, true],

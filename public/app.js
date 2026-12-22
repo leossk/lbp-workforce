@@ -79,6 +79,7 @@ const stChip = (s) => ({ pending: '<span class="chip c-warn">รออนุม�
 function showLogin() {
   ME = null; ME_P = null; CACHE = {}; $('#view').dataset.view = $('#view').dataset.html = ''; closeMap(); $('#app').hidden = true; $('#login').hidden = false; closeSheet();
   const ok = !!window.PublicKeyCredential;
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) $('#pc').open = true;
   $('#btn-login').innerHTML = `${ic('finger', 22)} เข้าสู่ระบบ`;
   $('#lgmsg').textContent = ok ? '' : 'เบราว์เซอร์นี้ไม่รองรับ passkey กรุณาใช้ Safari (iPhone) หรือ Chrome (Android) รุ่นล่าสุด';
   api('/setup').then((r) => { $('#firstrun').hidden = !r.needed; $('#normal').hidden = r.needed; }).catch(() => {});
@@ -117,6 +118,10 @@ async function doRegister() {
   } catch (e) { $('#lgmsg').textContent = waErr(e); }
 }
 
+async function pcLogin() {
+  $('#lgmsg').textContent = '';
+  try { await api('/auth/link', { code: $('#pccode').value, device: devLabel() }); $('#pccode').value = ''; await boot(); } catch (e) { $('#lgmsg').textContent = e.message; }
+}
 async function boot() {
   try { M = await getMe(); } catch (e) { return; }
   ME = M.me; $('#login').hidden = true; $('#app').hidden = false;
@@ -236,7 +241,8 @@ async function showMe() {
   const p = PUSH_TXT[await pushState()], c = M.config;
   openSheet(`${shHead(esc(ME.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ME.position || ROLE_TH[ME.role])}</p>
   <ul class="rows"><li><span class="ico">${ic('bell')}</span><span class="m"><b>การแจ้งเตือน</b><small>${p[0]}</small></span>${p[1]}</li>
-  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
+  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li>
+  ${ME.linked ? '' : `<li><span class="ico">${ic('srv')}</span><span class="m"><b>เข้าใช้บนคอมพิวเตอร์</b><small>รับรหัสไปพิมพ์บนคอม</small></span><button class="btn sm sec" data-act="pccode">ขอรหัส</button></li>`}</ul>
   ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
   <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ${M.me.canClear ? ' ล้างก่อนเริ่มใช้งานจริง' : ''}</small>${M.me.canClear ? '<button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button>' : ''}</div>`}
   <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบ จากนั้นลงเวลาได้เลย ครบ ' + c.sessionH + ' ชั่วโมงระบบจะออกให้เอง'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
@@ -316,7 +322,7 @@ V.clock = async () => {
   const used = Object.values(st.used).reduce((x, y) => x + y, 0);
   return `<section class="day"><h1>สวัสดี คุณ${esc(ME.name.split(' ')[0])}</h1><small>${thDate()} <time id="nowt">${hmOf(Date.now())}</time> น.</small>
   <div class="ring"><svg class="g" viewBox="0 0 280 264" role="img" aria-label="ทำงานแล้ว ${dur(a.worked)}"><g id="arcs">${a.svg}</g></svg>
-  ${nx ? `<button class="go ${nx === 'out' && minOf(Date.now()) < c.end ? 'early' : ''}" data-act="punch" data-k="${nx}">${ic('finger', 54)}<span>${nx === 'in' ? 'สแกนเข้างาน' : nx === 'out' ? 'สแกนออกงาน' : nx === 'brk' ? 'สแกนพักเที่ยง' : 'สแกนกลับเข้างาน'}</span></button>` : `<div class="go fin">${ic('check', 40)}<span>ครบแล้ววันนี้</span><small>ทำงาน ${dur(a.worked)}</small></div>`}</div>
+  ${nx && ME.linked ? `<div class="go fin"><span>ลงเวลาบนมือถือ</span><small>คอมใช้ดูข้อมูลและทำงานอื่น</small></div>` : nx ? `<button class="go ${nx === 'out' && minOf(Date.now()) < c.end ? 'early' : ''}" data-act="punch" data-k="${nx}">${ic('finger', 54)}<span>${nx === 'in' ? 'สแกนเข้างาน' : nx === 'out' ? 'สแกนออกงาน' : nx === 'brk' ? 'สแกนพักเที่ยง' : 'สแกนกลับเข้างาน'}</span></button>` : `<div class="go fin">${ic('check', 40)}<span>ครบแล้ววันนี้</span><small>ทำงาน ${dur(a.worked)}</small></div>`}</div>
   ${p.brk && !p.back ? `<p class="chip c-warn" id="lunch" data-brk="${p.brk.at}"></p>` : ''}
   <div class="marks">${m.steps.map((k) => `<div class="${p[k] ? '' : 'z'}"><span>${k === 'back' ? 'กลับเข้า' : KIND_TH[k]}</span><b>${p[k] ? hmOf(p[k].at) : '–'}</b>${k === 'in' && late ? `<em>สาย ${dur(late)}</em>` : p[k]?.inZone === 0 && r !== 'sales' ? '<em>นอกเขต</em>' : ''}</div>`).join('')}</div></section>
   ${pushBanner(ps)}
@@ -607,6 +613,17 @@ const Act = {
     return startPunch(b.dataset.k);
   },
   vpk: verifyPasskey,
+  pclogin: pcLogin,
+  async pccode() {
+    let r;
+    try {
+      const { challengeId, options } = await api('/auth/link-options', {});
+      r = await api('/auth/link-code', { challengeId, response: await WA.startAuthentication({ optionsJSON: options }) });
+    } catch (e) { toast(waErr(e)); return; }
+    openSheet(`${shHead('รหัสเข้าใช้บนคอมพิวเตอร์')}<div class="code">${esc(r.code)}</div>
+    <ol class="stops"><li><span class="k">1</span><span>บนคอม เปิด <b>${esc(location.host)}</b></span></li><li><span class="k">2</span><span>ที่หัวข้อ <b>ใช้คอมพิวเตอร์</b> พิมพ์รหัสนี้</span></li></ol>
+    <p class="note w">ใช้ได้ครั้งเดียวภายใน 5 นาที อย่าส่งรหัสให้ใคร คนที่ได้รหัสจะเข้าบัญชีคุณได้</p>`);
+  },
   pushon: enablePush,
   async pushtest() { toast((await api('/push/test', {})).message); },
   bell: showNotifications, me: showMe, pushhelp: pushHelp,
@@ -770,7 +787,7 @@ document.addEventListener('input', (e) => {
   searchT = setTimeout(async () => { const r = await loadContacts().catch(() => null); if (r && $('#clist')) $('#clist').innerHTML = ctList(r.contacts); }, 300);
 });
 $('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov' && !(PV && PV.step >= 2.5)) closeSheet(); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
+addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pccode') return pcLogin(); if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !MP && !$('#ov').classList.contains('on')) render(); });
 
 // เปิดแอปค้างไว้: ตรวจแจ้งเตือนใหม่ทุก 1 นาที เผื่อไม่ได้เปิด push
