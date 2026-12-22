@@ -35,6 +35,7 @@
     "WORK_END": "17:00",
     "LUNCH_MIN": "60",
     "WORKDAYS": "1,2,3,4,5",
+    "SESSION_HOURS": "10",
     "SELFIE_RATE": "0.2",
     "QUOTE_SLA_HOURS": "4",
     "SELFIE_RETENTION_DAYS": "90",

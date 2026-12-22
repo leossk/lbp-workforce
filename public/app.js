@@ -45,7 +45,7 @@ async function api(path, body, method) {
   });
   if (body !== undefined) { ME_P = null; }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && !path.startsWith('/auth') && !path.startsWith('/punch')) { showLogin(); throw new Error(j.error || 'กรุณาเข้าสู่ระบบ'); }
+  if (r.status === 401 && !path.startsWith('/auth') && !path.startsWith('/punch')) { const was = !!ME; if ($('#login').hidden) showLogin(); if (was) $('#lgmsg').textContent = 'หมดเวลาใช้งานแล้ว กรุณาเข้าสู่ระบบอีกครั้ง'; throw new Error(j.error || 'กรุณาเข้าสู่ระบบ'); }
   if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด (' + r.status + ')');
   return j;
 }
@@ -232,7 +232,7 @@ async function showMe() {
   <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
   ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
   <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ ล้างก่อนเริ่มใช้งานจริง</small><button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button></div>`}
-  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบครั้งเดียว จากนั้นลงเวลาได้เลยบนเครื่องนี้'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
+  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบ จากนั้นลงเวลาได้เลย ครบ ' + c.sessionH + ' ชั่วโมงระบบจะออกให้เอง'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
   <button class="btn no full" data-act="logout">ออกจากระบบ</button>`);
 }
 async function enablePush() {
@@ -333,7 +333,7 @@ async function startPunch(kind) {
   const my = { kind, step: 0 }; PV = my; drawVerify();
   const pos = await getPos();
   if (PV !== my) return;
-  try { Object.assign(my, await api('/punch/options', { kind, ...pos })); } catch (e) { if (PV === my) closeSheet(); toast(e.message); return; }
+  try { Object.assign(my, await api('/punch/options', { kind, ...pos })); } catch (e) { if (PV === my) closeSheet(); toast(e.message); render(); return; }
   if (PV !== my) return;
   if (!my.options) { if (my.selfie) { my.step = 2; drawVerify(); } else await finishPunch(); return; }
   verifyPasskey(true); // เรียก Face ID ต่อทันที ไม่ต้องแตะซ้ำ ถ้าเครื่องไม่ยอมจะแสดงปุ่มแทน

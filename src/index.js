@@ -50,7 +50,7 @@ function ensureSchema(env) {
 // ---------- constants & helpers ----------
 const BKK = 7 * 3600e3;               // ประเทศไทย UTC+7 ไม่มี daylight saving
 const DAY_MS = 864e5;
-const SESSION_DAYS = 90; // ต่ออายุเองทุกครั้งที่เปิดใช้ (ไม่เกินวันละครั้ง)
+const sessionMs = (env) => (+env.SESSION_HOURS || 10) * 3600e3; // ครบแล้วออกจากระบบเอง นับจากตอนเข้าสู่ระบบ ไม่ต่ออายุ
 const LEAVE_BAL = { 'ลาป่วย': 30, 'ลากิจ': 6, 'ลาพักร้อน': 6 };
 const STEPS = { office: ['in', 'brk', 'back', 'out'], driver: ['in', 'out'], sales: ['in', 'out'], manager: ['in', 'out'] };
 const KIND_TH = { in: 'เข้างาน', brk: 'พักเที่ยง', back: 'กลับเข้างาน', out: 'ออกงาน' };
@@ -159,23 +159,16 @@ function cookie(req, name) {
 // อ่านค่าบริษัท + ผู้ใช้ปัจจุบันในรอบเดียว
 async function context(req, env) {
   const [conf, me] = await multi(env, ["SELECT value FROM settings WHERE key = 'company'"],
-    [`SELECT e.id, e.name, e.role, e.position, s.credential_id, s.expires
+    [`SELECT e.id, e.name, e.role, e.position, s.credential_id
       FROM sessions s JOIN employees e ON e.id = s.employee_id
       JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
-      WHERE s.token = ? AND s.expires > ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now()]);
+      WHERE s.token = ? AND s.expires > ? AND s.expires <= ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now(), Date.now() + sessionMs(env)]);
   return { env: applySettings(env, conf[0]), me: me[0] || null };
 }
 async function newSession(env, empId, credId) {
   const token = rid(32);
-  await run(env, 'INSERT INTO sessions (token, employee_id, credential_id, expires) VALUES (?,?,?,?)', token, empId, credId, Date.now() + SESSION_DAYS * DAY_MS);
-  return `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
-}
-// ใช้งานอยู่เรื่อย ๆ ไม่ต้องเข้าสู่ระบบใหม่
-async function renewSession(env, req, me) {
-  if (me.expires - Date.now() > (SESSION_DAYS - 1) * DAY_MS) return {};
-  const t = cookie(req, 'sid');
-  await run(env, 'UPDATE sessions SET expires = ? WHERE token = ?', Date.now() + SESSION_DAYS * DAY_MS, t);
-  return { 'set-cookie': `sid=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}` };
+  await run(env, 'INSERT INTO sessions (token, employee_id, credential_id, expires) VALUES (?,?,?,?)', token, empId, credId, Date.now() + sessionMs(env));
+  return `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sessionMs(env) / 1000}`;
 }
 async function saveChallenge(env, challenge, purpose, empId = null, data = null) {
   const id = rid(16);
@@ -283,7 +276,7 @@ A.logout = async ({ env, req }) => {
   return json({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
 };
 
-A.me = async ({ env, me, req }) => {
+A.me = async ({ env, me }) => {
   const c = cfg(env), now = Date.now(), day = dayOf(now);
   const [[p, [cred], [dr], [cnt]], vapid] = await Promise.all([multi(env,
     ['SELECT kind, at, in_zone, selfie_key IS NOT NULL AS selfie FROM punches WHERE employee_id = ? AND day = ?', me.id, day],
@@ -295,7 +288,7 @@ A.me = async ({ env, me, req }) => {
       + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
     me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role },
-    config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, slaMs: c.slaMs },
+    config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, sessionH: sessionMs(env) / 3600e3, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
     device: cred ? { label: cred.device_label, since: cred.created_at } : null,
@@ -306,7 +299,7 @@ A.me = async ({ env, me, req }) => {
     siteSet: !!env.SITE_SET || !(c.officeLat === 13.7563 && c.officeLng === 100.5018),
     pending: me.role === 'manager' ? cnt.pending : 0,
     unread: cnt.unread,
-  }, 200, await renewSession(env, req, me));
+  });
 };
 
 // ---------- punch (เครื่องที่ลงทะเบียน + GPS + random selfie, เลือกให้สแกน passkey ซ้ำได้) ----------
