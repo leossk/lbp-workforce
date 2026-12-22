@@ -231,7 +231,7 @@ async function showMe() {
   <ul class="rows"><li><span class="ico">${ic('bell')}</span><span class="m"><b>การแจ้งเตือน</b><small>${p[0]}</small></span>${p[1]}</li>
   <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li></ul>
   ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
-  <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ ล้างก่อนเริ่มใช้งานจริง</small><button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button></div>`}
+  <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ${M.me.canClear ? ' ล้างก่อนเริ่มใช้งานจริง' : ''}</small>${M.me.canClear ? '<button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button>' : ''}</div>`}
   <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบ จากนั้นลงเวลาได้เลย ครบ ' + c.sessionH + ' ชั่วโมงระบบจะออกให้เอง'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
   <button class="btn no full" data-act="logout">ออกจากระบบ</button>`);
 }
@@ -580,7 +580,8 @@ function showEmp(id) {
   openSheet(`${shHead(esc(e.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ROLE_TH[e.role])}${e.position && e.position !== ROLE_TH[e.role] ? ', ' + esc(e.position) : ''}${e.phone ? ', ' + esc(e.phone) : ''}</p>
   ${e.device_label ? `<p class="note">ใช้ ${esc(e.device_label)} ลงทะเบียน ${whenOf(e.device_since)}</p>` : e.invite_code ? `<div class="code">${esc(e.invite_code)}</div><button class="btn" data-act="copycode" data-code="${esc(e.invite_code)}">คัดลอกรหัสเชิญ</button>` : '<p class="note w">ยังไม่ได้ลงทะเบียน และรหัสเชิญหมดอายุแล้ว</p>'}
   <button class="btn sec" data-act="reinvite" data-id="${e.id}" data-name="${esc(e.name)}">${e.device_label ? 'รีเซ็ตเครื่องและออกรหัสใหม่' : 'ออกรหัสเชิญใหม่'}</button>
-  ${e.role === 'sales' && others.length ? `<label class="f">โอนรายชื่อลูกค้าให้<select id="tr-to">${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label><button class="btn sec" data-act="transfer" data-id="${e.id}">โอนรายชื่อทั้งหมด</button>` : ''}
+  ${e.id !== ME.id && e.active ? `<button class="btn sec" data-act="chrole" data-id="${e.id}" data-r="${e.role}" data-name="${esc(e.name)}" data-pos="${esc(e.position || '')}" data-n="${e.contacts}">เปลี่ยนตำแหน่ง</button>` : ''}
+  ${e.contacts && others.length ? `<label class="f">โอนรายชื่อลูกค้าให้<select id="tr-to">${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label><button class="btn sec" data-act="transfer" data-id="${e.id}">โอนรายชื่อทั้งหมด</button>` : ''}
   ${e.id !== ME.id ? `<button class="btn ${e.active ? 'no' : 'sec'}" data-act="active" data-id="${e.id}" data-v="${e.active ? 0 : 1}">${e.active ? 'ปิดใช้งานบัญชี' : 'เปิดใช้งานบัญชี'}</button>` : ''}`);
 }
 function showCode(name, code) {
@@ -697,6 +698,16 @@ const Act = {
     <button class="btn big" data-act="sv-emp">เพิ่มและออกรหัสเชิญ</button>`);
   },
   async 'sv-emp'() { const name = $('#e-name').value; const r = await api('/employees', { name, role: $('#e-role').value, position: $('#e-pos').value, phone: $('#e-phone').value }); render(); showCode(name, r.code); },
+  chrole(b) {
+    const d = b.dataset;
+    openSheet(`${shHead('เปลี่ยนตำแหน่ง')}<p>${esc(d.name)}</p>
+    <label class="f">ตำแหน่งในระบบ<select id="r-role">${Object.keys(ROLE_TH).map((k) => `<option value="${k}" ${k === d.r ? 'selected' : ''}>${ROLE_TH[k]}</option>`).join('')}</select></label>
+    <label class="f">ชื่อตำแหน่ง<input id="r-pos" value="${esc(d.pos)}" placeholder="เช่น รองผู้จัดการ"></label>
+    <p class="note">ผู้จัดการทุกคนมีสิทธิ์เท่ากัน ทั้งอนุมัติ ตั้งค่า และเปลี่ยนตำแหน่งคนอื่น</p>
+    ${+d.n ? `<p class="note w">ดูแลลูกค้าอยู่ ${+d.n} ราย ถ้าจะเลิกเป็น Sales ให้โอนรายชื่อก่อน</p>` : ''}
+    <button class="btn big" data-act="sv-role" data-id="${+d.id}">บันทึก</button><small>เจ้าตัวต้องเข้าสู่ระบบใหม่หนึ่งครั้ง ประวัติเดิมอยู่ครบ</small>`);
+  },
+  async 'sv-role'(b) { const r = await api(`/employees/${b.dataset.id}/role`, { role: $('#r-role').value, position: $('#r-pos').value }); closeSheet(); toast(r.message); render(); },
   async reinvite(b) { if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return; const r = await api(`/employees/${b.dataset.id}/invite`, {}); render(); showCode(b.dataset.name, r.code); },
   async active(b) { if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return; await api(`/employees/${b.dataset.id}/active`, { active: +b.dataset.v }); closeSheet(); toast(+b.dataset.v ? 'เปิดใช้งานแล้ว' : 'ปิดใช้งานแล้ว'); render(); },
   async addstop() {

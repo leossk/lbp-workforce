@@ -284,10 +284,11 @@ A.me = async ({ env, me }) => {
     ["SELECT status FROM device_requests WHERE employee_id = ? AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1", me.id],
     [`SELECT (SELECT COUNT(*) FROM push_subscriptions WHERE employee_id = ?1) AS push,
       (SELECT COUNT(*) FROM notifications WHERE employee_id = ?1 AND read_at IS NULL) AS unread,
+      (SELECT COUNT(*) FROM settings WHERE key = 'hist:' || CAST(?1 AS INTEGER)) AS hist,
       (SELECT COUNT(*) FROM ot_requests WHERE status='pending') + (SELECT COUNT(*) FROM leaves WHERE status='pending')
       + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
-    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role },
+    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role, canClear: !cnt.hist },
     config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, sessionH: sessionMs(env) / 3600e3, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
@@ -394,6 +395,7 @@ async function createOT(env, c, driverId, day, outAt, x) {
 // ---------- stats ----------
 // ลบทุกอย่างที่ผู้จัดการสร้างไว้ตอนทดลองบทบาทอื่น (ปกติผู้จัดการไม่มีข้อมูลเหล่านี้ในชื่อตัวเอง)
 A.clearTest = async ({ env, me }) => {
+  if (await one(env, 'SELECT 1 FROM settings WHERE key = ?', 'hist:' + me.id)) bad('บัญชีนี้มีประวัติการทำงานจริง จึงล้างไม่ได้');
   const del = (t, c = 'employee_id') => env.DB.prepare(`DELETE FROM ${t} WHERE ${c} = ?`).bind(me.id);
   const res = await env.DB.batch([
     env.DB.prepare(`DELETE FROM contacts WHERE owner_id = ?1 AND NOT EXISTS (SELECT 1 FROM visits v WHERE v.contact_id = contacts.id AND v.sales_id != ?1)
@@ -738,9 +740,10 @@ A.decideDevice = async ({ env, params, body }) => {
 };
 
 // ---------- employees (manager) ----------
+const ROLE_NAME = { office: ' Office ', driver: 'พนักงานขับรถ', sales: ' Sales ', manager: 'ผู้จัดการ' };
 A.employees = async ({ env }) => {
   const rows = await all(env, `SELECT e.id, e.name, e.role, e.position, e.phone, e.active, e.invite_code, e.invite_expires,
-    c.device_label, c.created_at AS device_since, c.last_used FROM employees e
+    c.device_label, c.created_at AS device_since, c.last_used, (SELECT COUNT(*) FROM contacts k WHERE k.owner_id = e.id) AS contacts FROM employees e
     LEFT JOIN credentials c ON c.employee_id = e.id AND c.revoked = 0 ORDER BY e.active DESC, e.role, e.name`);
   return json({ employees: rows.map((r) => ({ ...r, invite_code: r.invite_expires > Date.now() ? r.invite_code : null })) });
 };
@@ -751,6 +754,22 @@ A.addEmployee = async ({ env, body }) => {
   await run(env, 'INSERT INTO employees (name, role, position, phone, invite_code, invite_expires, created_at) VALUES (?,?,?,?,?,?,?)',
     name, body.role, str(body.position, 80), str(body.phone, 30), code, Date.now() + 7 * DAY_MS, Date.now());
   return json({ ok: true, code });
+};
+A.setRole = async (ctx) => {
+  const { env, me, params, body } = ctx, id = +params[0];
+  if (id === me.id) bad('เปลี่ยนตำแหน่งของตัวเองไม่ได้ ให้ผู้จัดการคนอื่นเปลี่ยนให้');
+  if (!STEPS[body.role]) bad('เลือกตำแหน่ง');
+  const e = await one(env, 'SELECT name, role, position FROM employees WHERE id = ?', id);
+  if (!e) bad('ไม่พบพนักงาน');
+  if (e.role === body.role) bad('อยู่ในตำแหน่งนี้แล้ว');
+  await env.DB.batch([
+    env.DB.prepare('UPDATE employees SET role = ?, position = ? WHERE id = ?').bind(body.role, str(body.position, 80), id),
+    env.DB.prepare('DELETE FROM sessions WHERE employee_id = ?').bind(id), // เข้าสู่ระบบใหม่เพื่อเห็นเมนูของตำแหน่งใหม่
+    // เคยทำงานจริงในตำแหน่งอื่น: ห้ามใช้ปุ่มล้างข้อมูลทดสอบ เพราะจะลบประวัติจริง
+    ...(e.role !== 'manager' ? [env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1')").bind('hist:' + id)] : []),
+  ]);
+  later(ctx, notify(env, [id], { title: 'ตำแหน่งของคุณเปลี่ยนแล้ว', body: `ตำแหน่งใหม่: ${ROLE_NAME[body.role]} กรุณาเข้าสู่ระบบใหม่`, url: '/' }));
+  return json({ ok: true, message: `เปลี่ยน ${e.name} เป็น${ROLE_NAME[body.role]}แล้ว` });
 };
 A.reinvite = async ({ env, params }) => json({ ok: true, code: await issueInvite(env, +params[0]) });
 A.setActive = async ({ env, me, params, body }) => {
@@ -984,6 +1003,7 @@ const routes = [
   ['POST', /^\/api\/employees$/, A.addEmployee, M],
   ['POST', /^\/api\/employees\/(\d+)\/invite$/, A.reinvite, M],
   ['POST', /^\/api\/employees\/(\d+)\/active$/, A.setActive, M],
+  ['POST', /^\/api\/employees\/(\d+)\/role$/, A.setRole, M],
   ['GET', /^\/api\/people$/, A.people, true],
   ['POST', /^\/api\/push\/subscribe$/, A.subscribe, true],
   ['POST', /^\/api\/push\/unsubscribe$/, A.unsubscribe, true],
