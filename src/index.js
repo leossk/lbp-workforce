@@ -68,6 +68,11 @@ function workdaysBetween(from, to, wd) { // inclusive, YYYY-MM-DD
   return n;
 }
 
+// ค่าที่ผู้จัดการตั้งในแอป (เมนูพนักงาน → ตั้งค่า) ใช้แทนค่าเริ่มต้นใน wrangler.jsonc
+async function withSettings(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'company'").first();
+  return row ? Object.assign({}, env, JSON.parse(row.value), { SITE_SET: '1' }) : env;
+}
 function cfg(env) {
   return {
     rpName: env.RP_NAME || 'LBP Workforce',
@@ -261,6 +266,11 @@ A.me = async ({ env, me }) => {
     deviceRequest: dr?.status || null,
     vapidPublicKey: (await getVapid(env)).publicKey,
     pushCount: (await one(env, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE employee_id = ?', me.id)).n,
+    workday: c.workdays.includes(new Date(now + BKK).getUTCDay()),
+    siteSet: !!env.SITE_SET || !(c.officeLat === 13.7563 && c.officeLng === 100.5018),
+    pending: me.role !== 'manager' ? 0 : (await one(env, `SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending')
+      + (SELECT COUNT(*) FROM leaves WHERE status='pending') + (SELECT COUNT(*) FROM audits WHERE status='pending')
+      + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS n`)).n,
     unread: (await one(env, 'SELECT COUNT(*) AS n FROM notifications WHERE employee_id = ? AND read_at IS NULL', me.id)).n,
   });
 };
@@ -348,6 +358,26 @@ async function createOT(env, c, driverId, day, outAt, x) {
 }
 
 // ---------- stats ----------
+A.settings = async ({ env }) => {
+  const c = cfg(env);
+  return json({ lat: c.officeLat, lng: c.officeLng, radius: c.officeR, start: min2hm(c.start), end: min2hm(c.end), lunch: c.lunch, workdays: c.workdays, saved: !!env.SITE_SET });
+};
+A.saveSettings = async ({ env, body }) => {
+  const lat = num(body.lat), lng = num(body.lng), radius = num(body.radius), lunch = num(body.lunch);
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) bad('ใส่พิกัดบริษัทให้ถูกต้อง เช่น 13.7563, 100.5018');
+  if (radius === null || radius < 30 || radius > 5000) bad('รัศมีต้องอยู่ระหว่าง 30 ถึง 5,000 เมตร');
+  if (lunch === null || lunch < 0 || lunch > 180) bad('เวลาพักต้องอยู่ระหว่าง 0 ถึง 180 นาที');
+  const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!hm.test(body.start || '') || !hm.test(body.end || '') || hm2min(body.end) <= hm2min(body.start)) bad('เวลาเลิกงานต้องอยู่หลังเวลาเข้างาน');
+  const wd = [...new Set((Array.isArray(body.workdays) ? body.workdays : []).map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  if (!wd.length) bad('เลือกวันทำงานอย่างน้อย 1 วัน');
+  await run(env, "INSERT OR REPLACE INTO settings (key, value) VALUES ('company', ?)", JSON.stringify({
+    OFFICE_LAT: String(lat), OFFICE_LNG: String(lng), OFFICE_RADIUS_M: String(Math.round(radius)),
+    WORK_START: body.start, WORK_END: body.end, LUNCH_MIN: String(Math.round(lunch)), WORKDAYS: wd.join(','),
+  }));
+  return json({ ok: true, message: 'บันทึกการตั้งค่าแล้ว' });
+};
+
 A.stats = async ({ env, me, url }) => {
   const c = cfg(env), now = Date.now(), today = dayOf(now);
   const empId = me.role === 'manager' && url.searchParams.get('employee_id') ? +url.searchParams.get('employee_id') : me.id;
@@ -693,7 +723,10 @@ A.dashboard = async ({ env }) => {
     const mine = p.filter((x) => x.employee_id === e.id), pin = mine.find((x) => x.kind === 'in'), pout = mine.find((x) => x.kind === 'out');
     let st, cls;
     if (lv.some((l) => l.employee_id === e.id)) { st = 'ลา'; cls = 'c-info'; }
-    else if (!pin) { st = nowMin > c.start ? 'ยังไม่ลงเวลา' : 'รอเข้างาน'; cls = 'c-bad'; }
+    else if (!pin) {
+      const off = !c.workdays.includes(new Date(now + BKK).getUTCDay());
+      if (off) { st = 'วันหยุด'; cls = 'c-idle'; } else if (nowMin > c.start) { st = 'ยังไม่ลงเวลา'; cls = 'c-bad'; } else { st = 'รอเข้างาน'; cls = 'c-idle'; }
+    }
     else if (minOf(pin.at) > c.start) { st = `มาสาย ${minOf(pin.at) - c.start} นาที`; cls = 'c-warn'; }
     else { st = pout ? 'ออกงานแล้ว' : e.role === 'driver' ? 'ปฏิบัติงานนอกสถานที่' : 'ตรงเวลา'; cls = 'c-ok'; }
     return { ...e, in: pin?.at || null, out: pout?.at || null, inZone: pin?.in_zone, status: st, cls };
@@ -908,6 +941,8 @@ const routes = [
   ['POST', /^\/api\/push\/test$/, A.pushTest, true],
   ['GET', /^\/api\/notifications$/, A.notifications, true],
   ['POST', /^\/api\/notifications\/read$/, A.readNotifications, true],
+  ['GET', /^\/api\/settings$/, A.settings, M],
+  ['POST', /^\/api\/settings$/, A.saveSettings, M],
   ['GET', /^\/api\/dashboard$/, A.dashboard, M],
   ['GET', /^\/api\/reports$/, A.reports, M],
 ];
@@ -918,6 +953,7 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
       await ensureSchema(env);
+      env = await withSettings(env);
       if (req.method !== 'GET') {
         const o = req.headers.get('origin');
         if (!o || o !== url.origin) throw new HttpError(403, 'คำขอไม่ได้มาจากหน้าเว็บของระบบ');
@@ -945,5 +981,5 @@ export default {
       return json({ error: 'เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่' }, 500);
     }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(ensureSchema(env).then(() => cronTick(env, event.scheduledTime || Date.now()))); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(ensureSchema(env).then(() => withSettings(env)).then((e) => cronTick(e, event.scheduledTime || Date.now()))); },
 };

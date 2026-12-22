@@ -48,7 +48,7 @@
 > **รูปภาพ:** ค่าเริ่มต้นเก็บใน D1 ซึ่ง D1 ฟรีได้ 500 MB ต่อฐานข้อมูล (รูปถูกย่อเหลือประมาณ 50–150 KB และเซลฟี่ลบอัตโนมัติหลัง 90 วัน) ถ้าวันหนึ่งพื้นที่ใกล้เต็ม ให้เปิดใช้ R2 (ต้องผูกบัตร แต่ฟรี 10 GB) สร้าง bucket `lbp-photos` แล้วเอา `//` หน้าบรรทัด `r2_buckets` ใน `wrangler.jsonc` ออก — รูปเก่าที่อยู่ใน D1 จะไม่ถูกย้ายไปด้วย
 4. เปิดลิงก์ `https://lbp-workforce.<ชื่อบัญชี>.workers.dev` ด้วยมือถือของผู้จัดการ
 5. ใส่ชื่อผู้จัดการกับ SETUP_CODE แล้วสแกน Face ID / ลายนิ้วมือ
-6. แก้พิกัดบริษัท (`OFFICE_LAT`, `OFFICE_LNG`) ที่ Cloudflare Dashboard → Workers → lbp-workforce → Settings → Variables and Secrets
+6. ตั้งตำแหน่งบริษัทในแอป: เมนู **พนักงาน → ตั้งค่า** แล้วแตะ **ใช้ตำแหน่งที่ฉันอยู่ตอนนี้** ขณะอยู่ที่บริษัท
 
 ห้ามใช้ Cloudflare **Pages** ด้วยการอัปโหลดไฟล์ เพราะระบบหลังบ้านจะไม่ทำงาน
 
@@ -84,7 +84,7 @@ npx wrangler secret put SETUP_CODE    # รหัสลับสำหรับ�
 
 ระบบจะสร้างตารางในฐานข้อมูลและกุญแจ Web Push ให้เองตอนเปิดใช้ครั้งแรก
 
-**ตั้งค่าบริษัทใน `wrangler.jsonc` → `vars`**
+**ค่าเริ่มต้นใน `wrangler.jsonc` → `vars`** (ตำแหน่ง เวลาทำงาน และวันทำงาน แก้ในแอปได้ที่ พนักงาน → ตั้งค่า ค่าในแอปมีผลเหนือกว่าไฟล์นี้)
 
 | ค่า | ความหมาย |
 |---|---|
@@ -166,6 +166,7 @@ src/push.js             ส่ง Web Push (VAPID + เข้ารหัส aes
 public/sw.js            service worker รับแจ้งเตือน
 public/index.html       หน้าเว็บ
 public/app.js           การทำงานฝั่งหน้าเว็บ
-public/style.css, app.css  ดีไซน์
+public/style.css        ระบบดีไซน์
+public/fonts/           ฟอนต์ Anuphan (OFL)
 public/webauthn.js      ไลบรารี passkey ฝั่งเบราว์เซอร์ (@simplewebauthn/browser)
 ```
