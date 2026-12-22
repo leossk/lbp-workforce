@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<section id="login" class="login" hidden>
+<main id="login" class="login" hidden>
   <div class="lg">
     <img src="logo.webp" alt="LBP Medical &amp; Science" class="lg-logo" width="132" height="132">
     <h1>LBP Workforce</h1>
@@ -27,8 +27,15 @@
       <button class="btn big" data-act="firstrun">ลงทะเบียนเครื่องนี้</button>
     </div>
     <div id="normal" class="lg-sec">
+      <div id="accbox" class="card" role="status" hidden></div>
+      <div id="pinbox" class="card" hidden>
+        <label class="f"><span id="pinhi"></span><input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="PIN 6 หลัก"></label>
+        <button class="btn big" data-act="pinlogin">เข้าสู่ระบบ</button>
+      </div>
       <button class="btn big" data-act="login" id="btn-login"></button>
-      <details id="join"><summary style="justify-content:center">พนักงานใหม่ หรือเปลี่ยนเครื่อง</summary>
+      <button class="btn sec big" data-act="signup" id="btn-signup" hidden>สมัครเป็นพนักงานใหม่</button>
+      <button class="link" data-act="newdev" style="justify-content:center">เปลี่ยนเครื่อง ลืม PIN หรือใช้ Face ID ไม่ได้</button>
+      <details id="join"><summary style="justify-content:center">มีรหัสเชิญจากผู้จัดการ</summary>
         <div class="card">
           <label class="f">รหัสเชิญจากผู้จัดการ<input id="invite" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="เช่น AB12-CD34" maxlength="12"></label>
           <button class="btn" data-act="register">ลงทะเบียนเครื่องนี้</button>
@@ -44,7 +51,7 @@
     </div>
     <p class="lg-msg" id="lgmsg" role="status"></p>
   </div>
-</section>
+</main>
 
 <div class="app" id="app" hidden>
 <a class="skip" href="#view" onclick="event.preventDefault();document.getElementById('view').focus()">ข้ามไปเนื้อหา</a>

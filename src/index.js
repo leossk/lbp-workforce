@@ -10,9 +10,10 @@ import m0001 from '../migrations/0001_init.sql';
 import m0002 from '../migrations/0002_push.sql';
 import m0003 from '../migrations/0003_settings.sql';
 import m0004 from '../migrations/0004_photos.sql';
+import m0005 from '../migrations/0005_access.sql';
 
 // สร้าง / อัปเดตตารางอัตโนมัติ (ไม่ต้องรันคำสั่ง migrations เอง) — ทุกคำสั่งเป็น IF NOT EXISTS จึงรันซ้ำได้
-const MIGRATIONS = [m0001, m0002, m0003, m0004];
+const MIGRATIONS = [m0001, m0002, m0003, m0004, m0005];
 // ย้ายข้อมูลจากฐานเดิม (OLD_DB) ครั้งเดียว ก่อนเปิดให้ใช้งาน — INSERT OR IGNORE จึงทำซ้ำได้ ถ้าไม่สำเร็จจะไม่เปิดระบบด้วยฐานว่าง
 const COPY = ['employees', 'credentials', 'sessions', 'punches', 'stops', 'ot_requests', 'contacts', 'visits', 'quotes', 'workload', 'reports', 'leaves', 'audits', 'device_requests', 'push_subscriptions', 'notifications', 'jobs', 'settings'];
 async function copyOld(env) {
@@ -163,7 +164,7 @@ async function context(req, env) {
       FROM sessions s JOIN employees e ON e.id = s.employee_id
       JOIN credentials c ON c.id = s.credential_id AND c.revoked = 0
       WHERE s.token = ? AND s.expires > ? AND s.expires <= ? AND e.active = 1`, cookie(req, 'sid') || '', Date.now(), Date.now() + sessionMs(env)]);
-  if (me[0]) me[0].linked = (cookie(req, 'sid') || '').startsWith('pc.');
+  if (me[0]) { me[0].linked = (cookie(req, 'sid') || '').startsWith('pc.'); me[0].pin = me[0].credential_id.startsWith('pin:'); }
   return { env: applySettings(env, conf[0]), me: me[0] || null };
 }
 async function newSession(env, empId, credId, linked = false) {
@@ -241,8 +242,15 @@ A.register = async ({ env, url, body }) => {
 
 // ตั้งค่าครั้งแรก: ใช้ได้เฉพาะตอนยังไม่มีพนักงานในระบบ และต้องใส่ SETUP_CODE ที่ตั้งไว้ตอน deploy
 A.setupStatus = async ({ env, req }) => {
-  const t = Date.now(), x = await env.DB.prepare('SELECT COUNT(*) AS n FROM employees').all();
-  return json({ needed: x.results[0].n === 0, configured: !!env.SETUP_CODE, db: x.meta?.served_by_region || null, dbMs: Date.now() - t, edge: req.cf?.colo || null });
+  const t = Date.now(), dev = cookie(req, 'dev');
+  const x = await env.DB.batch([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM employees'),
+    env.DB.prepare("SELECT value FROM settings WHERE key = 'signup'"),
+    env.DB.prepare('SELECT e.name FROM credentials c JOIN employees e ON e.id = c.employee_id WHERE c.id = ? AND c.revoked = 0 AND e.active = 1').bind(dev ? await pinId(dev) : ''),
+    env.DB.prepare('SELECT status, name, method, kind FROM access_requests WHERE token = ?').bind(cookie(req, 'acc') || ''),
+  ]);
+  return json({ needed: x[0].results[0].n === 0, configured: !!env.SETUP_CODE, signup: x[1].results[0]?.value === '1', pin: x[2].results[0]?.name || null, access: x[3].results[0] || null,
+    db: x[0].meta?.served_by_region || null, dbMs: Date.now() - t, edge: req.cf?.colo || null });
 };
 A.setup = async ({ env, body }) => {
   if ((await one(env, 'SELECT COUNT(*) AS n FROM employees')).n > 0) throw new HttpError(403, 'ระบบตั้งค่าไปแล้ว');
@@ -271,6 +279,132 @@ A.login = async ({ env, url, body }) => {
   return json({ ok: true }, 200, { 'set-cookie': await newSession(env, e.id, cred.id) });
 };
 
+// ---------- PIN (สำหรับเครื่องที่ใช้ passkey ไม่ได้) ----------
+// PIN ใช้ได้เฉพาะเครื่องที่ผู้จัดการอนุมัติ: คุกกี้ dev ของเครื่องคือกุญแจ เก็บเป็นแถวใน credentials (id = pin:แฮชของเครื่อง) ลงเวลาด้วย PIN ต้องถ่ายเซลฟี่ทุกครั้ง
+const PIN_TRIES = 5, DEV_AGE = 400 * 86400;
+const setC = (name, v, age) => `${name}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+const withCookies = (res, ...cs) => { for (const c of cs) res.headers.append('set-cookie', c); return res; };
+async function pinId(dev) {
+  return 'pin:' + isoBase64URL.fromBuffer(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dev))));
+}
+async function pinHash(pin, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  return isoBase64URL.fromBuffer(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 20000 }, k, 256)));
+}
+function goodPin(pin, phone) {
+  if (!/^\d{6}$/.test(pin)) bad('PIN ต้องเป็นตัวเลข 6 หลัก');
+  if (/^(\d)\1+$/.test(pin) || '01234567890'.includes(pin) || '09876543210'.includes(pin) || phone.endsWith(pin)) bad('PIN นี้เดาง่ายเกินไป เลือกเลขอื่น');
+}
+async function checkPin(env, credId, pin) {
+  const c = await env.DB.prepare('UPDATE credentials SET counter = counter + 1 WHERE id = ? AND revoked = 0 AND counter < ? RETURNING *').bind(credId, PIN_TRIES).first();
+  if (!c) throw new HttpError(403, 'เครื่องนี้ใช้ PIN ไม่ได้ แตะ เปลี่ยนเครื่องหรือลืม PIN เพื่อขอตั้งใหม่');
+  const [salt, want] = c.public_key.split('.'), got = await pinHash(str(pin, 12), salt);
+  let diff = got.length ^ want.length;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ (got.charCodeAt(i) || 0);
+  if (diff) throw new HttpError(403, c.counter >= PIN_TRIES ? 'ใส่ PIN ผิดครบ 5 ครั้ง แตะ เปลี่ยนเครื่องหรือลืม PIN เพื่อขอตั้งใหม่' : `PIN ไม่ถูกต้อง เหลืออีก ${PIN_TRIES - c.counter} ครั้ง`);
+  await run(env, 'UPDATE credentials SET counter = 0, last_used = ? WHERE id = ?', Date.now(), credId);
+  return c;
+}
+A.pinLogin = async ({ env, req, body }) => {
+  const dev = cookie(req, 'dev');
+  const c = await checkPin(env, dev ? await pinId(dev) : '', body.pin);
+  if (!await one(env, 'SELECT 1 FROM employees WHERE id = ? AND active = 1', c.employee_id)) throw new HttpError(403, 'บัญชีนี้ถูกปิดใช้งาน');
+  return withCookies(json({ ok: true }), await newSession(env, c.employee_id, c.id), setC('dev', dev, DEV_AGE));
+};
+
+// ---------- คำขอเข้าใช้งาน: สมัครใหม่ / เครื่องใหม่ / ลืม PIN → ผู้จัดการอนุมัติ ไม่ต้องส่งรหัส ----------
+const phoneKey = (p) => str(p, 30).replace(/\D/g, '').replace(/^66(?=\d{8,9}$)/, '0');
+async function accessInput(env, body) {
+  const kind = body.kind === 'new' ? 'new' : 'device', method = body.method === 'pin' ? 'pin' : 'passkey';
+  const name = str(body.name, 80), phone = phoneKey(body.phone);
+  if (!name) bad('กรอกชื่อ–นามสกุล');
+  if (!/^0\d{8,9}$/.test(phone)) bad('กรอกเบอร์โทรให้ถูกต้อง เช่น 0812345678');
+  if (kind === 'new') {
+    if ((await one(env, "SELECT value FROM settings WHERE key = 'signup'"))?.value !== '1') throw new HttpError(403, 'ขณะนี้ปิดรับสมัคร ติดต่อผู้จัดการ');
+    if (!['office', 'driver', 'sales'].includes(body.role)) bad('เลือกตำแหน่ง');
+  }
+  const n = await one(env, "SELECT COUNT(*) AS total, IFNULL(SUM(phone = ?), 0) AS mine FROM access_requests WHERE status = 'pending'", phone);
+  if (n.mine >= 3 || n.total >= 60) throw new HttpError(429, 'มีคำขอรออยู่แล้ว ติดต่อผู้จัดการให้ตรวจคำขอก่อน');
+  return { kind, method, name, phone, role: kind === 'new' ? body.role : null, device: str(body.device, 60) };
+}
+async function createAccess(ctx, a, secret, ...cookies) {
+  const { env } = ctx, token = rid(32);
+  await run(env, 'INSERT INTO access_requests (token, kind, name, phone, role, method, secret, device_label, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    token, a.kind, a.name, a.phone, a.role, a.method, JSON.stringify(secret), a.device, Date.now());
+  later(ctx, toManagers(env, { title: a.kind === 'new' ? 'พนักงานใหม่ขอเข้าใช้งาน' : 'ขอใช้เครื่องใหม่', body: `${a.name} โทร ${a.phone} รออนุมัติ`, url: '/#approve' }));
+  return withCookies(json({ ok: true }), setC('acc', token, 14 * 86400), ...cookies);
+}
+A.accessStart = async (ctx) => {
+  const { env, url, body } = ctx, a = await accessInput(env, body);
+  if (a.method === 'pin') {
+    const pin = str(body.pin, 12); goodPin(pin, a.phone);
+    const dev = rid(32), salt = rid(16);
+    return createAccess(ctx, a, { id: await pinId(dev), pk: `${salt}.${await pinHash(pin, salt)}`, counter: 0, transports: [] }, setC('dev', dev, DEV_AGE));
+  }
+  const options = await generateRegistrationOptions({
+    rpName: cfg(env).rpName, rpID: url.hostname, userName: a.name, userDisplayName: a.name, userID: isoUint8Array.fromUTF8String('acc-' + rid(12)),
+    attestationType: 'none', authenticatorSelection: { residentKey: 'required', userVerification: 'required', authenticatorAttachment: 'platform' },
+  });
+  return json({ options, challengeId: await saveChallenge(env, options.challenge, 'access', null, a) });
+};
+A.accessFinish = async (ctx) => {
+  const { env, url, body } = ctx, ch = await takeChallenge(env, body.challengeId, 'access');
+  await accessInput(env, ch.data);
+  const v = await verifyRegistrationResponse({
+    response: body.response, expectedChallenge: ch.challenge, expectedOrigin: url.origin, expectedRPID: url.hostname, requireUserVerification: true,
+  }).catch(() => null);
+  if (!v?.verified) bad('ลงทะเบียน passkey ไม่สำเร็จ ลองใหม่หรือเลือกใช้ PIN');
+  const c = v.registrationInfo.credential;
+  return createAccess(ctx, ch.data, { id: c.id, pk: isoBase64URL.fromBuffer(c.publicKey), counter: c.counter, transports: c.transports || [] });
+};
+A.accessClear = async ({ env, req }) => {
+  await run(env, "DELETE FROM access_requests WHERE token = ? AND status = 'pending'", cookie(req, 'acc') || '');
+  return withCookies(json({ ok: true }), setC('acc', '', 0));
+};
+A.accessList = async ({ env }) => {
+  const [rows, emps] = await multi(env,
+    ["SELECT id, kind, name, phone, role, method, device_label, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at"],
+    ['SELECT id, name, role, phone, active FROM employees ORDER BY name']);
+  return json({
+    requests: rows.map((x) => {
+      const same = emps.filter((e) => phoneKey(e.phone) === x.phone), cur = same.filter((e) => e.active);
+      return { ...x, match: cur.length === 1 ? cur[0].id : null, known: cur[0]?.name || null, former: same.find((e) => !e.active)?.name || null };
+    }),
+    people: emps.filter((e) => e.active).map(({ id, name, role }) => ({ id, name, role })),
+  });
+};
+A.decideAccess = async (ctx) => {
+  const { env, me, params, body } = ctx, id = +params[0], now = Date.now(), ok = body.status === 'approved';
+  const q = await one(env, "SELECT * FROM access_requests WHERE id = ? AND status = 'pending'", id);
+  if (!q) bad('คำขอนี้ถูกพิจารณาไปแล้ว');
+  let emp = null;
+  if (ok && q.kind === 'new' && !STEPS[body.role]) bad('เลือกตำแหน่ง');
+  if (ok && q.kind === 'device') {
+    emp = await one(env, 'SELECT id, name FROM employees WHERE id = ? AND active = 1', +body.employee_id || 0);
+    if (!emp) bad('เลือกพนักงานเจ้าของคำขอ');
+  }
+  const claim = await env.DB.prepare("UPDATE access_requests SET status = ?, decided_by = ?, decided_at = ?, secret = NULL WHERE id = ? AND status = 'pending' RETURNING id").bind(ok ? 'approved' : 'rejected', me.id, now, id).first();
+  if (!claim) bad('คำขอนี้ถูกพิจารณาไปแล้ว');
+  if (!ok) return json({ ok: true, message: 'ไม่อนุมัติคำขอแล้ว' });
+  const c = JSON.parse(q.secret);
+  if (!emp) {
+    const n = await run(env, 'INSERT INTO employees (name, role, position, phone, created_at) VALUES (?,?,?,?,?)', str(body.name, 80) || q.name, body.role, str(body.position, 80), q.phone, now);
+    emp = { id: n.meta.last_row_id, name: q.name };
+  }
+  const del = (sql) => env.DB.prepare(sql).bind(emp.id);
+  await env.DB.batch([
+    del('UPDATE credentials SET revoked = 1 WHERE employee_id = ?'), del('DELETE FROM sessions WHERE employee_id = ?'), del('DELETE FROM push_subscriptions WHERE employee_id = ?'), // 1 คน 1 เครื่อง
+    env.DB.prepare('INSERT INTO credentials (id, employee_id, public_key, counter, transports, device_label, created_at) VALUES (?,?,?,?,?,?,?)').bind(c.id, emp.id, c.pk, c.counter, JSON.stringify(c.transports), q.device_label, now),
+    env.DB.prepare('UPDATE employees SET phone = ?, invite_code = NULL, invite_expires = NULL WHERE id = ?').bind(q.phone, emp.id),
+    del("UPDATE device_requests SET status = 'done' WHERE employee_id = ? AND status IN ('pending','approved')"),
+  ]);
+  return json({ ok: true, message: q.kind === 'new' ? `เพิ่ม ${emp.name} เป็นพนักงานแล้ว` : `อนุมัติเครื่องใหม่ของ ${emp.name} แล้ว` });
+};
+A.setSignup = async ({ env, body }) => {
+  await run(env, "INSERT OR REPLACE INTO settings (key, value) VALUES ('signup', ?)", body.open ? '1' : '0');
+  return json({ ok: true, message: body.open ? 'เปิดรับสมัครแล้ว' : 'ปิดรับสมัครแล้ว' });
+};
+
 // เข้าใช้บนคอมพิวเตอร์โดยไม่ใช้ Bluetooth: สแกน passkey บนมือถือ → ได้รหัสครั้งเดียว 5 นาที → พิมพ์บนคอม
 const phoneOnly = (me) => { if (me.linked) throw new HttpError(403, 'ทำได้จากมือถือที่ลงทะเบียนไว้เท่านั้น'); };
 A.linkOptions = async ({ env, url, me }) => {
@@ -280,8 +414,8 @@ A.linkOptions = async ({ env, url, me }) => {
 };
 A.linkCode = async ({ env, url, me, body }) => {
   phoneOnly(me);
-  const ch = await takeChallenge(env, body.challengeId, 'linkgen', me.id);
-  const cred = await verifyAssertion(env, url, body.response, ch.challenge, me.id);
+  const cred = me.pin ? await checkPin(env, me.credential_id, body.pin)
+    : await verifyAssertion(env, url, body.response, (await takeChallenge(env, body.challengeId, 'linkgen', me.id)).challenge, me.id);
   const code = inviteCode();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM challenges WHERE employee_id = ? AND purpose = 'link'").bind(me.id),
@@ -316,9 +450,9 @@ A.me = async ({ env, me }) => {
       (SELECT COUNT(*) FROM notifications WHERE employee_id = ?1 AND read_at IS NULL) AS unread,
       (SELECT COUNT(*) FROM settings WHERE key = 'hist:' || CAST(?1 AS INTEGER)) AS hist,
       (SELECT COUNT(*) FROM ot_requests WHERE status='pending') + (SELECT COUNT(*) FROM leaves WHERE status='pending')
-      + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
+      + (SELECT COUNT(*) FROM audits WHERE status='pending') + (SELECT COUNT(*) FROM device_requests WHERE status='pending') + (SELECT COUNT(*) FROM access_requests WHERE status='pending') AS pending`, me.id]), getVapid(env)]);
   return json({
-    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role, linked: me.linked, canClear: !cnt.hist },
+    me: { id: me.id, name: me.name, role: me.role, position: me.position, real: me.real || me.role, linked: me.linked, pin: me.pin, canClear: !cnt.hist },
     config: { start: c.start, end: c.end, lunch: c.lunch, officeR: c.officeR, stopR: c.stopR, selfieRate: c.selfieRate, punchFace: c.punchFace, sessionH: sessionMs(env) / 3600e3, slaMs: c.slaMs },
     now, day, steps: STEPS[me.role],
     punches: Object.fromEntries(p.map((x) => [x.kind, { at: x.at, inZone: x.in_zone, selfie: !!x.selfie }])),
@@ -339,6 +473,7 @@ async function nextKind(env, me, day) {
   return STEPS[me.role].find((k) => !done.includes(k)) || null;
 }
 
+const PIN_REASON = 'ลงเวลาด้วย PIN'; // ถ่ายเซลฟี่ทุกครั้ง ส่งให้ผู้จัดการตรวจเฉพาะเข้าและออกงาน
 A.punchOptions = async ({ env, url, me, body }) => {
   phoneOnly(me);
   const c = cfg(env), day = dayOf(Date.now());
@@ -355,10 +490,11 @@ A.punchOptions = async ({ env, url, me, body }) => {
   // ถูกสุ่มแล้วกดยกเลิกเพื่อเริ่มใหม่ ก็ยังต้องถ่าย
   else if (await one(env, `SELECT 1 FROM challenges WHERE employee_id = ? AND purpose = 'punch' AND json_extract(data,'$.reason') = 'สุ่มตรวจ'
     AND json_extract(data,'$.kind') = ? AND json_extract(data,'$.day') = ?`, me.id, kind, day)) reason = 'สุ่มตรวจ';
-  const data = { kind, day, lat, lng, acc, dist: d, inZone, zoneRequired, reason, face: c.punchFace };
+  if (!reason && me.pin) reason = PIN_REASON;
+  const face = c.punchFace && !me.pin, data = { kind, day, lat, lng, acc, dist: d, inZone, zoneRequired, reason, face };
   const info = { selfie: !!reason, reason, inZone: !!inZone, distance: d, zoneRequired };
   // ปกติ: เซสชันผูกกับ passkey ของเครื่องที่ลงทะเบียนอยู่แล้ว ไม่ต้องสแกนซ้ำ
-  if (!c.punchFace) return json({ challengeId: await saveChallenge(env, rid(16), 'punch', me.id, data), options: null, ...info });
+  if (!face) return json({ challengeId: await saveChallenge(env, rid(16), 'punch', me.id, data), options: null, ...info });
   const creds = await all(env, 'SELECT id, transports FROM credentials WHERE employee_id = ? AND revoked = 0', me.id);
   const options = await generateAuthenticationOptions({
     rpID: url.hostname, userVerification: 'required',
@@ -381,8 +517,8 @@ A.punch = async (ctx) => {
   const r = await run(env, `INSERT INTO punches (employee_id, day, kind, at, lat, lng, acc, dist_m, in_zone, credential_id, selfie_key)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`, me.id, day, x.kind, now, x.lat, x.lng, x.acc, x.dist, x.inZone, credId, selfieKey);
   const punchId = r.meta.last_row_id;
-  if (x.reason) await run(env, 'INSERT INTO audits (employee_id, punch_id, kind, at, reason, photo_key) VALUES (?,?,?,?,?,?)', me.id, punchId, x.kind, now, x.reason, selfieKey);
-  if (x.reason && x.reason !== 'สุ่มตรวจ') later(ctx, toManagers(env, { title: 'สแกนผิดปกติ', body: `${me.name} สแกน${KIND_TH[x.kind]} ${min2hm(m)} · ${x.reason}`, url: '/#approve' }));
+  if (x.reason && !(x.reason === PIN_REASON && (x.kind === 'brk' || x.kind === 'back'))) await run(env, 'INSERT INTO audits (employee_id, punch_id, kind, at, reason, photo_key) VALUES (?,?,?,?,?,?)', me.id, punchId, x.kind, now, x.reason, selfieKey);
+  if (x.reason && x.reason !== 'สุ่มตรวจ' && x.reason !== PIN_REASON) later(ctx, toManagers(env, { title: 'สแกนผิดปกติ', body: `${me.name} สแกน${KIND_TH[x.kind]} ${min2hm(m)} · ${x.reason}`, url: '/#approve' }));
 
   let msg = `บันทึก${KIND_TH[x.kind]} ${min2hm(m)} น.`;
   if (x.kind === 'in' && m > c.start) msg += ` · มาสาย ${durTH(m - c.start)}`;
@@ -777,10 +913,13 @@ A.decideDevice = async ({ env, params, body }) => {
 const ROLE_NAME = { office: ' Office ', driver: 'พนักงานขับรถ', sales: ' Sales ', manager: 'ผู้จัดการ' };
 A.employees = async ({ env }) => {
   const rows = await all(env, `SELECT e.id, e.name, e.role, e.position, e.phone, e.active, e.invite_code, e.invite_expires,
-    c.device_label, c.created_at AS device_since, c.last_used, (SELECT COUNT(*) FROM contacts k WHERE k.owner_id = e.id) AS contacts,
+    c.device_label, c.created_at AS device_since, c.last_used, c.id LIKE 'pin:%' AS pin, d.last_day,
+    (SELECT COUNT(*) FROM quotes q WHERE q.sales_id = e.id AND q.status < 3) AS quotes,
+    (SELECT COUNT(*) FROM stops s WHERE s.driver_id = e.id AND s.arr_at IS NULL AND s.day >= ?1) AS stops, (SELECT COUNT(*) FROM contacts k WHERE k.owner_id = e.id) AS contacts,
     (SELECT COUNT(*) FROM push_subscriptions p WHERE p.employee_id = e.id AND p.fails = 0) AS push FROM employees e
-    LEFT JOIN credentials c ON c.employee_id = e.id AND c.revoked = 0 ORDER BY e.active DESC, e.role, e.name`);
-  return json({ employees: rows.map((r) => ({ ...r, invite_code: r.invite_expires > Date.now() ? r.invite_code : null })) });
+    LEFT JOIN credentials c ON c.employee_id = e.id AND c.revoked = 0 LEFT JOIN departures d ON d.employee_id = e.id ORDER BY e.active DESC, e.role, e.name`, dayOf(Date.now()));
+  const [[sg], [ac]] = await multi(env, ["SELECT value FROM settings WHERE key = 'signup'"], ["SELECT COUNT(*) AS n FROM access_requests WHERE status = 'pending'"]);
+  return json({ signup: sg?.value === '1', access: ac.n, employees: rows.map((r) => ({ ...r, invite_code: r.invite_expires > Date.now() ? r.invite_code : null })) });
 };
 A.addEmployee = async ({ env, body }) => {
   const name = str(body.name, 80); if (!name) bad('ใส่ชื่อพนักงาน');
@@ -807,10 +946,33 @@ A.setRole = async (ctx) => {
   return json({ ok: true, message: `เปลี่ยน ${e.name} เป็น${ROLE_NAME[body.role]}แล้ว` });
 };
 A.reinvite = async ({ env, params }) => json({ ok: true, code: await issueInvite(env, +params[0]) });
+// ลาออก: ปิดบัญชีทันที ตัดทุกเครื่อง ส่งต่องานค้าง เก็บประวัติเดิมครบ
+A.resign = async (ctx) => {
+  const { env, me, params, body } = ctx, id = +params[0], now = Date.now(), today = dayOf(now);
+  if (id === me.id) bad('ปิดบัญชีตัวเองไม่ได้ ให้ผู้จัดการคนอื่นทำให้');
+  const e = await one(env, 'SELECT id, name FROM employees WHERE id = ? AND active = 1', id);
+  if (!e) bad('ไม่พบพนักงาน หรือปิดบัญชีไปแล้ว');
+  const last = /^\d{4}-\d{2}-\d{2}$/.test(body.last_day || '') ? body.last_day : today;
+  if (last > today) bad('วันทำงานวันสุดท้ายต้องไม่เกินวันนี้ เพราะบัญชีจะปิดทันที');
+  let to = null;
+  if (body.to_id) { to = await one(env, "SELECT id, name FROM employees WHERE id = ? AND role = 'sales' AND active = 1 AND id != ?", +body.to_id, id); if (!to) bad('เลือก Sales ที่รับช่วงต่อ'); }
+  const q = (sql, ...b) => env.DB.prepare(sql).bind(...b);
+  await env.DB.batch([
+    q('UPDATE employees SET active = 0, invite_code = NULL, invite_expires = NULL WHERE id = ?', id),
+    q('DELETE FROM sessions WHERE employee_id = ?', id), q('UPDATE credentials SET revoked = 1 WHERE employee_id = ?', id), q('DELETE FROM push_subscriptions WHERE employee_id = ?', id),
+    q("UPDATE leaves SET status = 'rejected', decided_by = ?, decided_at = ? WHERE employee_id = ? AND status = 'pending'", me.id, now, id),
+    q("UPDATE device_requests SET status = 'rejected', decided_at = ? WHERE employee_id = ? AND status = 'pending'", now, id),
+    q('UPDATE quotes SET status = 0, taken_by = NULL, taken_at = NULL WHERE taken_by = ? AND status = 1', id), // ใบที่ทำค้าง กลับเข้าคิว Office
+    q('INSERT OR REPLACE INTO departures (employee_id, last_day, by_id, at) VALUES (?,?,?,?)', id, last, me.id, now),
+    ...(to ? [q('UPDATE contacts SET owner_id = ? WHERE owner_id = ?', to.id, id), q('UPDATE quotes SET sales_id = ? WHERE sales_id = ? AND status < 3', to.id, id)] : []),
+  ]);
+  if (to) later(ctx, notify(env, [to.id], { title: 'รับช่วงลูกค้าต่อ', body: `รายชื่อลูกค้าและใบเสนอราคาที่ค้างของ ${e.name} โอนให้คุณแล้ว`, url: '/#visits' }));
+  return json({ ok: true, message: `ปิดบัญชีของ ${e.name} แล้ว` });
+};
 A.setActive = async ({ env, me, params, body }) => {
   if (+params[0] === me.id) bad('ปิดบัญชีตัวเองไม่ได้');
   await run(env, 'UPDATE employees SET active = ? WHERE id = ?', body.active ? 1 : 0, +params[0]);
-  if (!body.active) await run(env, 'DELETE FROM sessions WHERE employee_id = ?', +params[0]);
+  await run(env, body.active ? 'DELETE FROM departures WHERE employee_id = ?' : 'DELETE FROM sessions WHERE employee_id = ?', +params[0]);
   return json({ ok: true });
 };
 
@@ -824,7 +986,7 @@ A.dashboard = async ({ env }) => {
     ['SELECT SUM(status < 2) AS open, SUM(status < 2 AND requested_at < ?) AS over FROM quotes', now - c.slaMs],
     [`SELECT (SELECT COUNT(*) FROM ot_requests WHERE status='pending') AS ot,
     (SELECT COUNT(*) FROM leaves WHERE status='pending') AS leaves, (SELECT COUNT(*) FROM audits WHERE status='pending') AS audits,
-    (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS devices`],
+    (SELECT COUNT(*) FROM device_requests WHERE status='pending') AS devices, (SELECT COUNT(*) FROM access_requests WHERE status='pending') AS access`],
     ["SELECT flags FROM ot_requests WHERE status='pending'"],
     ["SELECT body FROM reports WHERE day = ? AND type = 'wl'", day],
     ['SELECT org_type, COUNT(*) AS n FROM visits WHERE day = ? GROUP BY org_type', day]);
@@ -879,6 +1041,7 @@ async function daily(env) {
     env.DB.prepare('UPDATE punches SET selfie_key = NULL WHERE selfie_key < ?').bind('selfie/' + cutoff),
     env.DB.prepare('DELETE FROM challenges WHERE expires < ?').bind(now - DAY_MS),
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now),
+    env.DB.prepare('DELETE FROM access_requests WHERE created_at < ?').bind(now - 30 * DAY_MS),
   ]);
 }
 
@@ -1005,6 +1168,13 @@ const routes = [
   ['POST', /^\/api\/auth\/login-options$/, A.loginOptions, false],
   ['POST', /^\/api\/auth\/login$/, A.login, false],
   ['POST', /^\/api\/auth\/logout$/, A.logout, false],
+  ['POST', /^\/api\/auth\/pin$/, A.pinLogin, false],
+  ['POST', /^\/api\/access\/start$/, A.accessStart, false],
+  ['POST', /^\/api\/access\/finish$/, A.accessFinish, false],
+  ['POST', /^\/api\/access\/clear$/, A.accessClear, false],
+  ['GET', /^\/api\/access$/, A.accessList, M],
+  ['POST', /^\/api\/access\/(\d+)\/decide$/, A.decideAccess, M],
+  ['POST', /^\/api\/signup$/, A.setSignup, M],
   ['POST', /^\/api\/auth\/link-options$/, A.linkOptions, true],
   ['POST', /^\/api\/auth\/link-code$/, A.linkCode, true],
   ['POST', /^\/api\/auth\/link$/, A.linkLogin, false],
@@ -1045,6 +1215,7 @@ const routes = [
   ['POST', /^\/api\/employees$/, A.addEmployee, M],
   ['POST', /^\/api\/employees\/(\d+)\/invite$/, A.reinvite, M],
   ['POST', /^\/api\/employees\/(\d+)\/active$/, A.setActive, M],
+  ['POST', /^\/api\/employees\/(\d+)\/resign$/, A.resign, M],
   ['POST', /^\/api\/employees\/(\d+)\/role$/, A.setRole, M],
   ['GET', /^\/api\/people$/, A.people, true],
   ['POST', /^\/api\/push\/subscribe$/, A.subscribe, true],

@@ -18,7 +18,7 @@ const dur = (m) => { m = Math.round(m); if (m < 60) return m + ' นาที'; 
 const el = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); if (m < 60) return m + ' นาที'; const h = Math.floor(m / 60); if (h < 24) return h + ' ชม. ' + (m % 60) + ' นาที'; return Math.floor(h / 24) + ' วัน ' + (h % 24) + ' ชม.'; };
 const photoUrl = (k) => '/api/photo/' + encodeURIComponent(k);
 
-const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', truck: '<path d="M2 6h12v10H2zM14 9h4l3 3.5V16h-7"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>', file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', check: '<path d="M20 6L9 17l-5-5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>', face: '<circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5"/>', dev: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', srv: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>', send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>', route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>', finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1-.1 2.5-.3 4M14 13.1c0 2.4 0 6.4-1 8.9M17.3 21c.1-.6.4-2.3.5-3M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .1-5.4 0-6M5 19.5c.5-1.5 1-4.5 1-7.5a6 6 0 0 1 .3-2M8.6 22c.2-.7.5-1.3.6-2M9 6.8a6 6 0 0 1 9 5.2v2"/>', hosp: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v6M9 10h6M10 21v-4h4v4"/>', gov: '<path d="M3 10l9-6 9 6M5 10v9M9.5 10v9M14.5 10v9M19 10v9M3 21h18"/>', city: '<path d="M3 21V9l6-3v15M9 21V4l8 4v13M21 21V12l-4-2M13 9v.01M13 13v.01M13 17v.01M2 21h20"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', mark: '<path d="M12 22s-8-7-8-12.5a8 8 0 0 1 16 0C20 15 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#fff" stroke="none"/>', aim: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', next: '<path d="M9 5l7 7-7 7"/>', share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>' };
+const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', truck: '<path d="M2 6h12v10H2zM14 9h4l3 3.5V16h-7"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/>', file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>', chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', check: '<path d="M20 6L9 17l-5-5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>', pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>', face: '<circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5"/>', dev: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>', srv: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>', send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>', route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>', finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1-.1 2.5-.3 4M14 13.1c0 2.4 0 6.4-1 8.9M17.3 21c.1-.6.4-2.3.5-3M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .1-5.4 0-6M5 19.5c.5-1.5 1-4.5 1-7.5a6 6 0 0 1 .3-2M8.6 22c.2-.7.5-1.3.6-2M9 6.8a6 6 0 0 1 9 5.2v2"/>', hosp: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v6M9 10h6M10 21v-4h4v4"/>', gov: '<path d="M3 10l9-6 9 6M5 10v9M9.5 10v9M14.5 10v9M19 10v9M3 21h18"/>', city: '<path d="M3 21V9l6-3v15M9 21V4l8 4v13M21 21V12l-4-2M13 9v.01M13 13v.01M13 17v.01M2 21h20"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>', pinpad: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8.5 8h.01M12 8h.01M15.5 8h.01M8.5 12h.01M12 12h.01M15.5 12h.01M12 16h.01"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', mark: '<path d="M12 22s-8-7-8-12.5a8 8 0 0 1 16 0C20 15 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#fff" stroke="none"/>', aim: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', next: '<path d="M9 5l7 7-7 7"/>', share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>' };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 
 const ROLE_VIEWS = { office: ['clock', 'workload', 'quotes', 'leave'], driver: ['clock', 'route', 'leave'], sales: ['clock', 'visits', 'quotes', 'leave'], manager: ['dash', 'approve', 'quotes', 'reports', 'staff'] };
@@ -88,8 +88,69 @@ function showLogin() {
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) $('#pc').open = true;
   $('#btn-login').innerHTML = `${ic('finger', 22)} เข้าสู่ระบบ`;
   $('#lgmsg').textContent = ok ? '' : 'เบราว์เซอร์นี้ไม่รองรับ passkey กรุณาใช้ Safari (iPhone) หรือ Chrome (Android) รุ่นล่าสุด';
-  api('/setup').then((r) => { $('#firstrun').hidden = !r.needed; $('#normal').hidden = r.needed; }).catch(() => {});
+  loadLogin();
 }
+// หน้าเข้าสู่ระบบปรับตามเครื่อง: มี PIN, รออนุมัติ, เปิดรับสมัคร หรือมาจากลิงก์/QR
+let LG = null;
+const inApp = () => /\bLine\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+async function loadLogin(poll) {
+  let r; try { r = await api('/setup'); } catch (e) { return; }
+  if (ME) return;
+  const was = LG?.access?.status; LG = r;
+  $('#firstrun').hidden = !r.needed; $('#normal').hidden = r.needed;
+  $('#pinbox').hidden = !r.pin; if (r.pin) $('#pinhi').textContent = `สวัสดี คุณ${r.pin.split(' ')[0]}`;
+  $('#btn-login').hidden = !!r.pin || r.access?.status === 'pending' || (r.access?.status === 'approved' && r.access.method === 'pin'); $('#btn-signup').hidden = !r.signup || !!r.access;
+  const a = r.access, box = $('#accbox'); box.hidden = !a;
+  if (a) box.innerHTML = a.status === 'pending' ? `<h2>รอผู้จัดการอนุมัติ</h2><p>ส่งคำขอของ ${esc(a.name)} แล้ว หน้านี้จะเปลี่ยนเองเมื่ออนุมัติ</p><button class="btn sec" data-act="accclear">ยกเลิกคำขอ</button>`
+    : a.status === 'approved' ? `<h2>อนุมัติแล้ว</h2><p>${a.method === 'pin' ? 'ใส่ PIN ที่ตั้งไว้เพื่อเข้าใช้งาน' : 'แตะ เข้าสู่ระบบ ได้เลย'}</p>`
+      : `<h2>คำขอไม่ได้รับอนุมัติ</h2><p>ติดต่อผู้จัดการ แล้วส่งคำขอใหม่ได้</p><button class="btn sec" data-act="accclear">รับทราบ</button>`;
+  if (poll && was === 'pending' && a?.status === 'approved') toast('ผู้จัดการอนุมัติแล้ว');
+  const q = new URLSearchParams(location.search), want = q.has('join') ? 'new' : q.get('access') === 'device' ? 'device' : null;
+  if (want && !poll) {
+    history.replaceState(null, '', location.pathname);
+    if (a?.status === 'pending' || r.needed) return;
+    if (want === 'new' && !r.signup) $('#lgmsg').textContent = 'ขณะนี้ปิดรับสมัคร ติดต่อผู้จัดการ'; else openAccess(want);
+  }
+}
+setInterval(() => { if (!ME && !document.hidden && LG?.access?.status === 'pending') loadLogin(true); }, 8000);
+let AF = { kind: 'new', method: 'passkey' };
+async function openAccess(kind) {
+  const face = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  AF = { kind, method: face ? 'passkey' : 'pin' };
+  const mb = (v, i, t) => `<button type="button" data-act="afm" data-v="${v}" class="${AF.method === v ? 'on' : ''}" aria-pressed="${AF.method === v}" ${v === 'passkey' && !face ? 'disabled' : ''}>${ic(i, 22)}<span>${t}</span></button>`;
+  openSheet(`${shHead(kind === 'new' ? 'สมัครเป็นพนักงานใหม่' : 'ขอใช้เครื่องนี้')}
+  <p class="note">${kind === 'new' ? 'กรอกแล้วส่ง ผู้จัดการจะอนุมัติให้ ไม่ต้องใช้รหัส' : 'ใช้เมื่อเปลี่ยนมือถือ ลืม PIN หรือใช้ Face ID ไม่ได้ เมื่อผู้จัดการอนุมัติ เครื่องเดิมจะใช้ไม่ได้'}</p>
+  <label class="f">ชื่อ–นามสกุล<input id="a-name" autocomplete="name"></label>
+  <label class="f">เบอร์โทร<input id="a-phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="08xxxxxxxx"></label>
+  ${kind === 'new' ? `<label class="f">ตำแหน่ง<select id="a-role"><option value="">เลือกตำแหน่ง</option><option value="office">Office</option><option value="driver">พนักงานขับรถ</option><option value="sales">Sales</option></select></label>` : ''}
+  <div class="f"><span>วิธีเข้าใช้งาน</span><div class="roles">${mb('passkey', 'finger', 'Face ID หรือ<br>ลายนิ้วมือ')}${mb('pin', 'pinpad', 'PIN 6 หลัก')}</div>${face ? '' : `<small>${inApp() ? 'แอปแชทใช้ Face ID ไม่ได้ เปิดลิงก์นี้ใน Safari หรือ Chrome หรือใช้ PIN แทน' : 'เครื่องหรือเบราว์เซอร์นี้ใช้ Face ID ไม่ได้ ใช้ PIN แทนได้เลย'}</small>`}</div>
+  <div id="a-pins" class="stack" ${AF.method === 'pin' ? '' : 'hidden'}><div class="f2"><label class="f">ตั้ง PIN<input id="a-pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label><label class="f">ใส่ PIN อีกครั้ง<input id="a-pin2" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label></div>
+  <small>ใช้ได้เฉพาะเครื่องนี้ และต้องถ่ายเซลฟี่ทุกครั้งที่ลงเวลา</small>${isIOS() && !standalone() ? '<p class="note w">ถ้าจะใช้แอปจากหน้าจอโฮม ให้เพิ่มไปยังหน้าจอโฮมก่อน แล้วส่งคำขอจากแอปนั้น ไม่เช่นนั้นต้องขออนุมัติซ้ำ</p>' : ''}</div>
+  <small>ระบบบันทึกตำแหน่ง GPS และอาจขอถ่ายเซลฟี่ตอนลงเวลา ผู้จัดการเท่านั้นที่เห็นรูป</small><button class="btn big" data-act="sv-access">ส่งคำขอ</button>`);
+}
+async function sendAccess() {
+  const g = (id) => $('#' + id)?.value.trim(), p = $('#a-pin'), p2 = $('#a-pin2');
+  if (!/^(0|\+?66)\d{8,9}$/.test(g('a-phone').replace(/[\s-]/g, ''))) { fieldErr($('#a-phone'), 'กรอกเบอร์ 9–10 หลัก'); $('#a-phone').focus(); return; }
+  if (AF.method === 'pin') {
+    if (!/^\d{6}$/.test(p.value)) { fieldErr(p, 'ต้องเป็นตัวเลข 6 หลัก'); p.focus(); return; }
+    if (/^(\d)\1+$/.test(p.value) || '01234567890 09876543210'.includes(p.value)) { fieldErr(p, 'เดาง่ายเกินไป'); p.focus(); return; }
+    if (p.value !== p2.value) { fieldErr(p2, 'PIN ไม่ตรงกัน'); p2.focus(); return; }
+  }
+  const r = await api('/access/start', { kind: AF.kind, method: AF.method, name: g('a-name'), phone: g('a-phone'), role: g('a-role'), pin: AF.method === 'pin' ? p.value : undefined, device: devLabel() });
+  if (r.options) {
+    let response;
+    try { response = await WA.startRegistration({ optionsJSON: r.options }); } catch (e) { throw new Error(waErr(e) + ' ลองใหม่ หรือเลือก PIN แทน'); }
+    await api('/access/finish', { challengeId: r.challengeId, response });
+  }
+  closeSheet(); await loadLogin(); toast('ส่งคำขอถึงผู้จัดการแล้ว'); scrollTo({ top: 0 });
+}
+async function pinLogin() {
+  const i = $('#pin'); $('#lgmsg').textContent = '';
+  if (pinLogin.busy) return;
+  pinLogin.busy = true;
+  try { await api('/auth/pin', { pin: i.value }); await afterLogin(); } catch (e) { $('#lgmsg').textContent = e.message; i.focus(); } finally { pinLogin.busy = false; i.value = ''; }
+}
+async function afterLogin() { if (LG?.access) await api('/access/clear', {}).catch(() => {}); LG = null; await boot(); }
 async function doFirstRun() {
   $('#lgmsg').textContent = '';
   const name = $('#fr-name').value.trim(), code = $('#fr-code').value.trim();
@@ -107,7 +168,7 @@ async function doLogin() {
     const { challengeId, options } = await api('/auth/login-options', {});
     const response = await WA.startAuthentication({ optionsJSON: options });
     await api('/auth/login', { challengeId, response });
-    await boot();
+    await afterLogin();
   } catch (e) { $('#lgmsg').textContent = waErr(e); }
 }
 async function doRegister() {
@@ -248,11 +309,11 @@ async function showMe() {
   const p = PUSH_TXT[await pushState()], c = M.config;
   openSheet(`${shHead(esc(ME.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ME.position || ROLE_TH[ME.role])}</p>
   <ul class="rows"><li><span class="ico">${ic('bell')}</span><span class="m"><b>การแจ้งเตือน</b><small>${p[0]}</small></span>${p[1]}</li>
-  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}</small></span>${ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li>
+  <li><span class="ico">${ic('dev')}</span><span class="m"><b>เครื่องที่ใช้สแกน</b><small>${esc(M.device?.label || 'เครื่องนี้')}${ME.pin ? ' เข้าด้วย PIN' : ''}</small></span>${ME.linked || ME.real === 'manager' ? '' : M.deviceRequest === 'pending' ? '<span class="chip c-warn">รออนุมัติ</span>' : '<button class="btn sm sec" data-act="devreq">ขอเปลี่ยน</button>'}</li>
   ${ME.linked ? '' : `<li><span class="ico">${ic('srv')}</span><span class="m"><b>เข้าใช้บนคอมพิวเตอร์</b><small>รับรหัสไปพิมพ์บนคอม</small></span><button class="btn sm sec" data-act="pccode">ขอรหัส</button></li>`}</ul>
   ${ME.real !== 'manager' ? '' : `<div class="trybox"><b>ทดลองใช้ในบทบาทอื่น</b><div class="roles">${Object.keys(ROLE_VIEWS).map((k) => `<button class="${ME.role === k ? 'on' : ''}" data-role="${k}" aria-pressed="${ME.role === k}">${ic({ office: 'file', driver: 'truck', sales: 'pin', manager: 'home' }[k], 22)}<span>${ROLE_TH[k]}</span></button>`).join('')}</div>
   <small>ทำได้ทุกอย่างเหมือนพนักงานจริง ข้อมูลบันทึกในชื่อคุณ${M.me.canClear ? ' ล้างก่อนเริ่มใช้งานจริง' : ''}</small>${M.me.canClear ? '<button class="btn sm sec" data-act="cleartest">ล้างข้อมูลทดสอบของฉัน</button>' : ''}</div>`}
-  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบ จากนั้นลงเวลาได้เลย ครบ ' + c.sessionH + ' ชั่วโมงระบบจะออกให้เอง'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
+  <details><summary>ระบบยืนยันตัวตนอย่างไร</summary><ul><li>ตรวจตำแหน่ง GPS ทุกครั้งที่สแกน เขตบริษัทคือรัศมี ${c.officeR} เมตร</li><li>${ME.pin ? 'บัญชีนี้เข้าด้วย PIN จึงถ่ายเซลฟี่ทุกครั้งที่ลงเวลา' : c.punchFace ? 'ใช้ Face ID หรือลายนิ้วมือทุกครั้งที่ลงเวลา' : 'ใช้ Face ID หรือลายนิ้วมือตอนเข้าสู่ระบบ จากนั้นลงเวลาได้เลย ครบ ' + c.sessionH + ' ชั่วโมงระบบจะออกให้เอง'} บริษัทไม่ได้รับและไม่เก็บข้อมูลใบหน้า</li><li>สุ่มถ่ายเซลฟี่ประมาณ ${Math.round(c.selfieRate * 100)}% ของการสแกน และทุกครั้งที่อยู่นอกเขตหรือไม่มี GPS รูปลบอัตโนมัติเมื่อครบกำหนด</li><li>1 คนใช้ได้ 1 เครื่อง การเปลี่ยนเครื่องต้องให้ผู้จัดการอนุมัติ</li></ul></details>
   <button class="btn no full" data-act="logout">ออกจากระบบ</button>`);
 }
 async function enablePush() {
@@ -290,14 +351,14 @@ function openSheet(html) {
   TOUCHED = false;
   sh.innerHTML = html;
   if (!was) sh.scrollTop = 0;
-  $('#ov').classList.add('on'); $('#app').inert = true;
+  $('#ov').classList.add('on'); $('#app').inert = $('#login').inert = true;
   const h = sh.querySelector('h2');
   if (h) { h.id = 'shttl'; h.tabIndex = -1; }
   ((keep && sh.querySelector(`[data-v="${keep}"]`)) || h || sh).focus({ preventScroll: true });
 }
 function closeSheet() {
   const was = $('#ov').classList.contains('on'), act = OPENER?.dataset?.act;
-  $('#ov').classList.remove('on'); $('#app').inert = false; PV = null; TOUCHED = false;
+  $('#ov').classList.remove('on'); $('#app').inert = $('#login').inert = false; PV = null; TOUCHED = false;
   if (was) (OPENER?.isConnected ? OPENER : act && document.querySelector(`#app [data-act="${act}"]`))?.focus({ preventScroll: true });
   OPENER = null;
 }
@@ -314,6 +375,8 @@ const NEED = {
   'sv-quote': [['q-items', 'กรอกรายการสินค้าและจำนวน']],
   'sv-emp': [['e-name', 'กรอกชื่อ–นามสกุล']], addstop: [['s-name', 'กรอกชื่อลูกค้าหรือสถานที่']],
   'sv-leave': [['l-from', 'เลือกวันที่'], ['l-to', 'เลือกวันที่']],
+  'sv-access': () => [['a-name', 'กรอกชื่อ–นามสกุล'], ['a-phone', 'กรอกเบอร์โทร'], ['a-role', 'เลือกตำแหน่ง']],
+  'ok-access': () => [['k-role', 'เลือกตำแหน่ง'], ['k-emp', 'เลือกพนักงาน']],
   qsend: (b) => [['qn-' + b.dataset.id, 'กรอกเลขที่ใบเสนอราคา']],
 };
 function fieldErr(i, msg) {
@@ -592,6 +655,7 @@ V.dash = async () => {
   if (pe.ot) todo.push(lk('data-go="approve"', 'truck', 'OT พนักงานขับรถ', pe.otFlagged ? `${pe.otFlagged} รายการมีข้อสังเกต` : 'ไม่พบความผิดปกติ', chip(pe.ot)));
   if (pe.leaves) todo.push(lk('data-go="approve"', 'cal', 'ใบลา', '', chip(pe.leaves)));
   if (pe.audits) todo.push(lk('data-go="approve"', 'cam', 'ตรวจรูปเซลฟี่', '', chip(pe.audits)));
+  if (pe.access) todo.push(lk('data-go="approve"', 'users', 'ขอเข้าใช้งาน', 'พนักงานใหม่หรือเครื่องใหม่', chip(pe.access)));
   if (pe.devices) todo.push(lk('data-go="approve"', 'dev', 'ขอเปลี่ยนเครื่อง', '', chip(pe.devices)));
   const ord = { 'c-bad': 0, 'c-warn': 1, 'c-info': 2, 'c-ok': 3, 'c-idle': 4 }, rows = [...d.rows].sort((a, b) => ord[a.cls] - ord[b.cls]);
   const grp = [['c-ok', 'ตรงเวลา', 'var(--green)'], ['c-warn', 'มาสาย', '#f2a62b'], ['c-info', 'ลา', 'var(--brand)'], ['c-bad', 'ยังไม่ลงเวลา', 'var(--red)'], ['c-idle', 'ยังไม่ถึงเวลา', 'var(--line)']].filter((g) => cnt(g[0]));
@@ -603,14 +667,17 @@ V.dash = async () => {
   <ul class="rows">${rows.map((r) => `<li><span class="ini">${esc(r.name[0])}</span><div class="m"><b>${esc(r.name)}</b><small>${esc(r.position || ROLE_TH[r.role])}${r.in && r.inZone === 0 && r.role !== 'sales' ? ', สแกนนอกเขต' : ''}</small></div><div class="end">${r.in ? `<b>${hmOf(r.in)}${r.out ? '–' + hmOf(r.out) : ''}</b><br>` : ''}<span class="chip ${r.cls}">${esc(r.status)}</span></div></li>`).join('')}</ul>`) : ''}</div>`;
 };
 V.approve = async () => {
-  const [{ ot }, { audits }, { requests }, { leaves }, m] = await Promise.all([api('/ot'), api('/audits'), api('/device-requests'), api('/leaves?all=1'), getMe()]);
+  const [{ ot }, { audits }, { requests }, { leaves }, m, acc] = await Promise.all([api('/ot'), api('/audits'), api('/device-requests'), api('/leaves?all=1'), getMe(), api('/access')]);
+  S.acc = acc;
   setMe(m);
   const pend = (a) => a.filter((x) => x.status === 'pending'), pot = pend(ot), pau = pend(audits), plv = pend(leaves), done = leaves.filter((l) => l.status !== 'pending');
   const sec = (t, a, f) => (a.length ? `<h2>${t} ${a.length}</h2><div class="grid">${a.map(f).join('')}</div>` : '');
   const two = (y, n, id, yt, nt) => `<div class="acts"><button class="btn ok" data-act="${y}" data-id="${id}">${yt}</button><button class="btn no" data-act="${n}" data-id="${id}">${nt}</button></div>`;
-  const body = sec('OT', pot, (o) => otCard(o, true))
+  const body = sec('ขอเข้าใช้งาน', acc.requests, (q) => `<article class="card"><div class="ch"><div><h3>${esc(q.name)}</h3><small>${q.kind === 'new' ? `สมัครเป็น ${ROLE_TH[q.role]}` : 'ขอใช้เครื่องใหม่'} ${whenOf(q.created_at)}</small></div><a class="icb" href="tel:${esc(q.phone)}" aria-label="โทรหา ${esc(q.name)}">${ic('phone')}</a></div>
+    <small>โทร ${esc(q.phone)}, ${esc(q.device_label || 'อุปกรณ์')}, ${q.method === 'pin' ? 'ใช้ PIN' : 'ใช้ Face ID หรือลายนิ้วมือ'}</small>${q.kind === 'new' && q.known ? `<p class="note w">เบอร์นี้เป็นของ ${esc(q.known)} ที่มีบัญชีอยู่แล้ว</p>` : q.kind === 'new' && q.former ? `<p class="note">เบอร์นี้เคยเป็นของ ${esc(q.former)} ที่ลาออกแล้ว</p>` : ''}${two('chkacc', 'noacc', q.id, 'ตรวจและอนุมัติ', 'ไม่อนุมัติ')}</article>`)
+    + sec('OT', pot, (o) => otCard(o, true))
     + sec('ใบลา', plv, (l) => `<article class="card"><div><h3>${esc(l.name)}</h3><p>${esc(l.type)} ${l.days} วัน, ${span(l)}${l.half && l.half !== 'เต็มวัน' ? ', ' + esc(l.half) : ''}</p><small>${esc(l.reason)}</small></div>${l.attach_key ? `<a class="link" href="${photoUrl(l.attach_key)}" target="_blank" rel="noopener">ดูเอกสารแนบ</a>` : ''}${two('lvok', 'lvno', l.id, 'อนุมัติ', 'ไม่อนุมัติ')}</article>`)
-    + sec('ตรวจรูปเซลฟี่', pau, (a) => `<article class="card"><div class="aud">${a.photo_key ? `<a href="${photoUrl(a.photo_key)}" target="_blank" rel="noopener"><img src="${photoUrl(a.photo_key)}" alt="เซลฟี่ของ ${esc(a.name)}" loading="lazy"></a>` : '<span class="ph">ไม่มีรูป</span>'}<div><h3>${esc(a.name)}</h3><small>${KIND_TH[a.kind] || ''} ${whenOf(a.at)}</small><span class="chip ${a.reason === 'สุ่มตรวจ' ? '' : 'c-bad'}" style="white-space:normal">${esc(a.reason)}</span></div></div>${two('auok', 'aubad', a.id, 'ใช่คนนี้', 'ไม่ใช่')}</article>`)
+    + sec('ตรวจรูปเซลฟี่', pau, (a) => `<article class="card"><div class="aud">${a.photo_key ? `<a href="${photoUrl(a.photo_key)}" target="_blank" rel="noopener"><img src="${photoUrl(a.photo_key)}" alt="เซลฟี่ของ ${esc(a.name)}" loading="lazy"></a>` : '<span class="ph">ไม่มีรูป</span>'}<div><h3>${esc(a.name)}</h3><small>${KIND_TH[a.kind] || ''} ${whenOf(a.at)}</small><span class="chip ${a.reason === 'สุ่มตรวจ' || a.reason === 'ลงเวลาด้วย PIN' ? '' : 'c-bad'}" style="white-space:normal">${esc(a.reason)}</span></div></div>${two('auok', 'aubad', a.id, 'ใช่คนนี้', 'ไม่ใช่')}</article>`)
     + sec('ขอเปลี่ยนเครื่อง', requests, (r) => `<article class="card"><div><h3>${esc(r.name)}</h3><small>เครื่องเดิม ${esc(r.device_label || '-')} ขอเมื่อ ${whenOf(r.created_at)}</small></div><p class="note">เมื่ออนุมัติ เครื่องเดิมจะใช้ไม่ได้ทันที และคุณจะได้รหัสเชิญไปให้พนักงาน</p>${two('dvok', 'dvno', r.id, 'อนุมัติ', 'ไม่อนุมัติ')}</article>`);
   return `${hd('รออนุมัติ')}${body || `<section class="card">${empty('ไม่มีรายการรออนุมัติ', 'OT ใบลา รูปเซลฟี่ และคำขอเปลี่ยนเครื่องจะมาอยู่ที่นี่')}</section>`}
   ${done.length ? `<details class="card"><summary>ใบลาที่พิจารณาแล้วใน 30 วัน</summary><div class="rows">${done.map((l) => `<div class="ch" style="padding:10px 0"><div><b>${esc(l.name)}</b><small>${esc(l.type)} ${l.days} วัน, ${span(l)}</small></div>${stChip(l.status)}</div>`).join('')}</div></details>` : ''}`;
@@ -639,21 +706,35 @@ V.staff = async () => {
     return `${top}<div class="f2"><label class="f">คนขับ<select id="st-driver">${drivers.map((d) => `<option value="${d.id}" ${d.id === S.stDriver ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label><label class="f">วันที่<input id="st-day" type="date" value="${S.stDay}"></label></div>
     <section class="card">${stops.length ? `<ol class="stops">${stops.map((s) => `<li class="${s.done_at ? 'd' : s.arr_at ? 'x' : ''}"><span class="k">${s.done_at ? ic('check', 17) : s.seq}</span><div style="flex:1"><b>${esc(s.name)}</b><small>${s.done_at ? `ถึง ${hmOf(s.arr_at)} ส่งเสร็จ ${hmOf(s.done_at)}` : s.arr_at ? `ถึง ${hmOf(s.arr_at)}` : s.plan_time ? `นัด ${s.plan_time} น.` : 'ไม่ระบุเวลานัด'}${s.doc_no ? ', ' + esc(s.doc_no) : ''}</small>${s.lat === null ? '<small>ไม่มีพิกัด จึงตรวจระยะไม่ได้</small>' : ''}${s.photo_key ? `<a class="link photo-link" href="${photoUrl(s.photo_key)}" target="_blank" rel="noopener">ดูใบส่งของ</a>` : ''}</div>${s.arr_at ? '' : `<button class="link" style="color:var(--red)" data-act="delstop" data-id="${s.id}">ลบ</button>`}</li>`).join('')}</ol>` : empty('ยังไม่มีจุดส่งในวันนี้')}<button class="btn" data-act="newstop">${ic('plus')} เพิ่มจุดส่ง</button></section>`;
   }
-  const { employees } = await api('/employees'); S.emps = employees;
-  return `${top}<button class="btn big" data-act="newemp">${ic('plus')} เพิ่มพนักงาน</button>
-  <section class="card"><ul class="rows">${employees.map((e) => `<li><button class="lk" data-act="emp" data-id="${e.id}"><span class="ini">${esc(e.name[0])}</span><span class="m"><b>${esc(e.name)}</b><small>${esc(e.position || ROLE_TH[e.role])}${e.active && e.device_label && !e.push ? ' (ยังไม่เปิดแจ้งเตือน)' : ''}</small></span>${!e.active ? '<span class="chip">ปิดใช้งาน</span>' : e.device_label ? '' : '<span class="chip c-warn">รอลงทะเบียน</span>'}${ic('next', 18)}</button></li>`).join('')}</ul></section>`;
+  const { employees, signup, access } = await api('/employees'); S.emps = employees;
+  const on = employees.filter((e) => e.active), off = employees.filter((e) => !e.active);
+  const row = (e) => `<li><button class="lk" data-act="emp" data-id="${e.id}"><span class="ini">${esc(e.name[0])}</span><span class="m"><b>${esc(e.name)}</b><small>${esc(e.position || ROLE_TH[e.role])}${!e.active && e.last_day ? ` ถึง ${fD(e.last_day)}` : e.active && e.device_label && !e.push ? ' (ยังไม่เปิดแจ้งเตือน)' : ''}</small></span>${!e.active ? '' : e.device_label ? '' : '<span class="chip c-warn">รอลงทะเบียน</span>'}${ic('next', 18)}</button></li>`;
+  return `${top}<div class="cols2"><div class="stack"><section class="card"><label class="sw"><span><b>เปิดรับสมัครพนักงาน</b><small>${signup ? 'พนักงานสมัครเองได้ คุณอนุมัติก่อนใช้งานทุกคน' : 'ปิดอยู่ คนที่มีลิงก์สมัครไม่ได้'}</small></span><input type="checkbox" role="switch" data-signup ${signup ? 'checked' : ''}></label>
+  ${signup ? `<div class="acts"><button class="btn" data-act="sharejoin">${ic('send')} ส่งลิงก์</button><button class="btn sec" data-act="qrjoin">แสดง QR</button></div>` : ''}${access ? `<ul class="rows">${lk('data-go="approve"', 'users', 'รออนุมัติเข้าใช้งาน', '', `<span class="chip c-warn">${access}</span>`)}</ul>` : ''}</section>
+  <button class="btn sec" data-act="newemp">${ic('plus')} เพิ่มเองด้วยรหัสเชิญ</button></div>
+  <div class="stack">${card(`พนักงาน ${on.length} คน`, `<ul class="rows">${on.map(row).join('')}</ul>`)}${off.length ? `<details class="card"><summary>ลาออกแล้ว ${off.length} คน</summary><ul class="rows">${off.map(row).join('')}</ul></details>` : ''}</div></div>`;
 };
 function showEmp(id) {
   const e = S.emps.find((x) => x.id === id), others = S.emps.filter((x) => x.role === 'sales' && x.active && x.id !== id);
   openSheet(`${shHead(esc(e.name))}<p style="color:var(--mute);margin-top:-14px">${esc(ROLE_TH[e.role])}${e.position && e.position !== ROLE_TH[e.role] ? ', ' + esc(e.position) : ''}${e.phone ? ', ' + esc(e.phone) : ''}</p>
-  ${e.device_label ? `<p class="note">ใช้ ${esc(e.device_label)} ลงทะเบียน ${whenOf(e.device_since)}<br>${e.push ? 'เปิดรับการแจ้งเตือนแล้ว' : 'ยังไม่เปิดการแจ้งเตือน ให้เจ้าตัวแตะวงกลมชื่อมุมขวาบน แล้วเปิดการแจ้งเตือน'}</p>` : e.invite_code ? `<div class="code">${esc(e.invite_code)}</div><button class="btn" data-act="copycode" data-code="${esc(e.invite_code)}">คัดลอกรหัสเชิญ</button>` : '<p class="note w">ยังไม่ได้ลงทะเบียน และรหัสเชิญหมดอายุแล้ว</p>'}
-  <button class="btn sec" data-act="reinvite" data-id="${e.id}" data-name="${esc(e.name)}">${e.device_label ? 'รีเซ็ตเครื่องและออกรหัสใหม่' : 'ออกรหัสเชิญใหม่'}</button>
+  ${!e.active ? `<p class="note">${e.last_day ? `ลาออก วันทำงานสุดท้าย ${fD(e.last_day)}` : 'ปิดใช้งานอยู่'} ประวัติเดิมยังอยู่ครบ</p>` : e.device_label ? `<p class="note">ใช้ ${esc(e.device_label)}${e.pin ? ' เข้าด้วย PIN' : ''} ตั้งแต่ ${whenOf(e.device_since)}<br>${e.push ? 'เปิดรับการแจ้งเตือนแล้ว' : 'ยังไม่เปิดการแจ้งเตือน ให้เจ้าตัวแตะวงกลมชื่อมุมขวาบน แล้วเปิดการแจ้งเตือน'}</p>` : e.invite_code ? `<div class="code">${esc(e.invite_code)}</div><button class="btn" data-act="copycode" data-code="${esc(e.invite_code)}">คัดลอกรหัสเชิญ</button>` : '<p class="note w">ยังไม่มีเครื่องที่ใช้ได้ ให้เจ้าตัวเปิดแอป แตะ เปลี่ยนเครื่อง แล้วรออนุมัติ</p>'}
   ${e.id !== ME.id && e.active ? `<button class="btn sec" data-act="chrole" data-id="${e.id}" data-r="${e.role}" data-name="${esc(e.name)}" data-pos="${esc(e.position || '')}" data-n="${e.contacts}">เปลี่ยนตำแหน่ง</button>` : ''}
   ${e.contacts && others.length ? `<label class="f">โอนรายชื่อลูกค้าให้<select id="tr-to">${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label><button class="btn sec" data-act="transfer" data-id="${e.id}">โอนรายชื่อทั้งหมด</button>` : ''}
-  ${e.id !== ME.id ? `<button class="btn ${e.active ? 'no' : 'sec'}" data-act="active" data-id="${e.id}" data-v="${e.active ? 0 : 1}">${e.active ? 'ปิดใช้งานบัญชี' : 'เปิดใช้งานบัญชี'}</button>` : ''}`);
+  ${e.id === ME.id ? '' : e.active ? `<button class="btn no" data-act="resign" data-id="${e.id}">พนักงานลาออก</button>` : `<button class="btn sec" data-act="active" data-id="${e.id}" data-v="1">กลับมาทำงาน</button>`}
+  ${e.active && e.id !== ME.id ? `<details><summary>เครื่องหาย หรือใช้รหัสเชิญ</summary><p>ตัดเครื่องเดิมออกจากระบบทันที แล้วได้รหัสเชิญสำหรับเครื่องใหม่</p><button class="btn sec full" style="margin-top:10px" data-act="reinvite" data-id="${e.id}" data-name="${esc(e.name)}">ตัดเครื่องเดิมและออกรหัส</button></details>` : ''}`);
+}
+function showPc(code) {
+  openSheet(`${shHead('รหัสเข้าใช้บนคอมพิวเตอร์')}<div class="code">${esc(code)}</div>
+    <ol class="stops"><li><span class="k">1</span><span>บนคอม เปิด <b>${esc(location.host)}</b></span></li><li><span class="k">2</span><span>ที่หัวข้อ <b>ใช้คอมพิวเตอร์</b> พิมพ์รหัสนี้</span></li></ol>
+    <p class="note w">ใช้ได้ครั้งเดียวภายใน 5 นาที อย่าส่งรหัสให้ใคร คนที่ได้รหัสจะเข้าบัญชีคุณได้</p>`);
+}
+let qrp = null;
+async function qrSvg(text) {
+  await (qrp ||= new Promise((ok, no) => { const j = document.createElement('script'); j.src = 'qrcode.js'; j.onload = ok; j.onerror = () => { qrp = null; no(new Error('โหลด QR ไม่ได้ ลองใหม่')); }; document.head.append(j); }));
+  const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 12, scalable: true, alt: 'QR' });
 }
 function showCode(name, code) {
-  openSheet(`${shHead('รหัสเชิญของ ' + esc(name))}<div class="code">${esc(code)}</div><button class="btn big" data-act="copycode" data-code="${esc(code)}">คัดลอกรหัสและลิงก์</button><p class="note">ส่งให้พนักงานเปิดในมือถือของตัวเอง แตะ พนักงานใหม่ แล้วใส่รหัส ใช้ได้ครั้งเดียวภายใน 7 วัน</p>`);
+  openSheet(`${shHead('รหัสเชิญของ ' + esc(name))}<div class="code">${esc(code)}</div><button class="btn big" data-act="copycode" data-code="${esc(code)}">คัดลอกรหัสและลิงก์</button><p class="note">ส่งให้พนักงานเปิดในมือถือของตัวเอง แตะ มีรหัสเชิญจากผู้จัดการ แล้วใส่รหัส ใช้ได้ครั้งเดียวภายใน 7 วัน</p>`);
 }
 
 // ---------- actions ----------
@@ -670,14 +751,13 @@ const Act = {
   vpk: verifyPasskey,
   pclogin: pcLogin,
   async pccode() {
+    if (ME.pin) { openSheet(`${shHead('เข้าใช้บนคอมพิวเตอร์')}<label class="f">ใส่ PIN เพื่อรับรหัส<input id="pp" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label><button class="btn big" data-act="pcpin">รับรหัส</button>`); return; }
     let r;
     try {
       const { challengeId, options } = await api('/auth/link-options', {});
       r = await api('/auth/link-code', { challengeId, response: await WA.startAuthentication({ optionsJSON: options }) });
     } catch (e) { toast(waErr(e), 1); return; }
-    openSheet(`${shHead('รหัสเข้าใช้บนคอมพิวเตอร์')}<div class="code">${esc(r.code)}</div>
-    <ol class="stops"><li><span class="k">1</span><span>บนคอม เปิด <b>${esc(location.host)}</b></span></li><li><span class="k">2</span><span>ที่หัวข้อ <b>ใช้คอมพิวเตอร์</b> พิมพ์รหัสนี้</span></li></ol>
-    <p class="note w">ใช้ได้ครั้งเดียวภายใน 5 นาที อย่าส่งรหัสให้ใคร คนที่ได้รหัสจะเข้าบัญชีคุณได้</p>`);
+    showPc(r.code);
   },
   pushon: enablePush,
   async pushtest() { toast((await api('/push/test', {})).message); },
@@ -721,7 +801,52 @@ const Act = {
     <label class="f">พิกัดลูกค้า<input id="s-ll" placeholder="13.7563, 100.5018" autocomplete="off"><small>ใส่แล้วระบบตรวจว่าคนขับไปถึงจริง และมีปุ่มนำทาง</small></label><button class="btn sec" data-act="mapstop">${ic('pin')} เลือกบนแผนที่</button>
     <button class="btn big" data-act="addstop">เพิ่มจุดส่ง</button>`);
   },
-  async devreq() { const r = await api('/device-requests', {}); closeSheet(); toast(r.message); render(); },
+  async devreq() {
+    const u = `${location.origin}/?access=device&openExternalBrowser=1`;
+    openSheet(`${shHead('เปลี่ยนไปใช้เครื่องใหม่')}<div class="qr">${await qrSvg(u)}</div><p>ใช้กล้องของเครื่องใหม่ส่อง QR นี้ กรอกชื่อกับเบอร์โทร แล้วรอผู้จัดการอนุมัติ</p><p class="note">เครื่องนี้ใช้ได้ตามปกติจนกว่าจะอนุมัติ</p>`);
+  },
+  signup: () => openAccess('new'), newdev: () => openAccess('device'), pinlogin: pinLogin, 'sv-access': sendAccess,
+  afm(b) {
+    AF.method = b.dataset.v; $('#a-pins').hidden = AF.method !== 'pin';
+    for (const x of document.querySelectorAll('[data-act=afm]')) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }
+  },
+  async accclear() { await api('/access/clear', {}); await loadLogin(); },
+  async sharejoin() {
+    const url = `${location.origin}/?join=1&openExternalBrowser=1`, text = 'สมัครใช้งาน LBP Workforce กดลิงก์ กรอกข้อมูล แล้วรอผู้จัดการอนุมัติ';
+    if (navigator.share) { try { await navigator.share({ title: 'LBP Workforce', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('คัดลอกลิงก์แล้ว ส่งให้พนักงานได้เลย'); } catch (e) { openSheet(`${shHead('ลิงก์สมัคร')}<p class="note" style="user-select:all;overflow-wrap:anywhere">${esc(url)}</p>`); }
+  },
+  async qrjoin() { openSheet(`${shHead('QR สมัครพนักงาน')}<div class="qr">${await qrSvg(`${location.origin}/?join=1&openExternalBrowser=1`)}</div><p>ให้พนักงานใช้กล้องมือถือส่อง กรอกข้อมูลแล้วส่ง คุณจะได้รับแจ้งเตือนให้อนุมัติ</p>`); },
+  async chkacc(b) {
+    const { requests, people } = S.acc, q = requests.find((x) => x.id === +b.dataset.id);
+    openSheet(`${shHead(q.kind === 'new' ? 'อนุมัติพนักงานใหม่' : 'อนุมัติเครื่องใหม่')}
+    ${q.kind === 'new' ? `<label class="f">ชื่อ–นามสกุล<input id="k-name" value="${esc(q.name)}"></label>
+    <label class="f">ตำแหน่งในระบบ<select id="k-role">${Object.keys(ROLE_TH).map((k) => `<option value="${k}" ${k === q.role ? 'selected' : ''}>${ROLE_TH[k]}</option>`).join('')}</select></label>
+    <label class="f">ชื่อตำแหน่ง<input id="k-pos" placeholder="เช่น ธุรการ"></label>`
+    : `<p>ผู้ขอแจ้งชื่อ <b>${esc(q.name)}</b></p><label class="f">เป็นเครื่องของพนักงาน<select id="k-emp"><option value="">เลือกพนักงาน</option>${people.map((p) => `<option value="${p.id}" ${p.id === q.match ? 'selected' : ''}>${esc(p.name)} (${ROLE_TH[p.role]})</option>`).join('')}</select>${q.match ? '<small>เบอร์โทรตรงกับพนักงานคนนี้</small>' : '<small>เบอร์นี้ไม่ตรงกับใครในระบบ ตรวจให้แน่ใจก่อนเลือก</small>'}</label>`}
+    <p class="note w">${q.kind === 'new' ? 'อนุมัติเฉพาะคนที่คุณรู้จัก' : 'โทรถามเจ้าตัวก่อน คนที่ได้รับอนุมัติจะเข้าบัญชีนี้ได้ และเครื่องเดิมจะใช้ไม่ได้'} <a href="tel:${esc(q.phone)}">โทร ${esc(q.phone)}</a></p>
+    <button class="btn big" data-act="ok-access" data-id="${q.id}">อนุมัติ</button>`);
+  },
+  async 'ok-access'(b) {
+    const v = (id) => $('#' + id)?.value;
+    const r = await api(`/access/${b.dataset.id}/decide`, { status: 'approved', name: v('k-name'), role: v('k-role'), position: v('k-pos'), employee_id: v('k-emp') });
+    closeSheet(); toast(r.message); render();
+  },
+  async noacc(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; toast((await api(`/access/${b.dataset.id}/decide`, { status: 'rejected' })).message); render(); },
+  resign(b) {
+    const e = S.emps.find((x) => x.id === +b.dataset.id), others = S.emps.filter((x) => x.role === 'sales' && x.active && x.id !== e.id), work = e.contacts || e.quotes;
+    openSheet(`${shHead('พนักงานลาออก')}<p><b>${esc(e.name)}</b> จะเข้าระบบไม่ได้ทันที ประวัติลงเวลาและงานเดิมยังอยู่ครบ</p>
+    <label class="f">วันทำงานวันสุดท้าย<input id="g-day" type="date" value="${dayISO()}" max="${dayISO()}"></label>
+    ${work && others.length ? `<label class="f">ส่งต่อลูกค้า ${e.contacts} ราย และใบเสนอราคาค้าง ${e.quotes} ใบ ให้<select id="g-to">${others.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}<option value="">ยังไม่ส่งต่อ</option></select></label>` : work ? `<p class="note w">ดูแลลูกค้า ${e.contacts} ราย และใบเสนอราคาค้าง ${e.quotes} ใบ แต่ยังไม่มี Sales คนอื่นให้รับช่วง โอนภายหลังได้</p>` : ''}
+    ${e.stops ? `<p class="note w">มีจุดส่งของที่ยังไม่ได้ไป ${e.stops} จุด ย้ายให้คนขับคนอื่นที่แท็บ ใบงานคนขับ</p>` : ''}
+    <button class="btn big danger" data-act="sv-resign" data-id="${e.id}">ปิดบัญชีทันที</button>`);
+  },
+  async 'sv-resign'(b) {
+    if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return;
+    const r = await api(`/employees/${b.dataset.id}/resign`, { last_day: $('#g-day').value, to_id: +$('#g-to')?.value || null });
+    closeSheet(); toast(r.message); render();
+  },
+  async pcpin() { const r = await api('/auth/link-code', { pin: $('#pp').value }); showPc(r.code); },
   async arr(b) { b.disabled = true; const pos = await getPos(); toast((await api(`/stops/${b.dataset.id}/arrive`, pos)).message); render(); },
   visit() { VD = { ty: VD.ty || 'hosp', res: 'สนใจ' }; drawVisit(); },
   vty(b) { const t = TOUCHED; readVisit(); VD.ty = b.dataset.v; drawVisit(); TOUCHED = t; },
@@ -783,7 +908,7 @@ const Act = {
     <label class="f">ชื่อตำแหน่ง<input id="r-pos" value="${esc(d.pos)}" placeholder="เช่น รองผู้จัดการ"></label>
     <p class="note">ผู้จัดการทุกคนมีสิทธิ์เท่ากัน ทั้งอนุมัติ ตั้งค่า และเปลี่ยนตำแหน่งคนอื่น</p>
     ${+d.n ? `<p class="note w">ดูแลลูกค้าอยู่ ${+d.n} ราย ถ้าจะเลิกเป็น Sales ให้โอนรายชื่อก่อน</p>` : ''}
-    <button class="btn big" data-act="sv-role" data-id="${+d.id}">บันทึก</button><small>เจ้าตัวต้องเข้าสู่ระบบใหม่หนึ่งครั้ง ประวัติเดิมอยู่ครบ</small>`);
+    <small>เจ้าตัวต้องเข้าสู่ระบบใหม่หนึ่งครั้ง ประวัติเดิมอยู่ครบ</small><button class="btn big" data-act="sv-role" data-id="${+d.id}">บันทึก</button>`);
   },
   async 'sv-role'(b) { const r = await api(`/employees/${b.dataset.id}/role`, { role: $('#r-role').value, position: $('#r-pos').value }); closeSheet(); toast(r.message); render(); },
   async reinvite(b) { if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return; const r = await api(`/employees/${b.dataset.id}/invite`, {}); render(); showCode(b.dataset.name, r.code); },
@@ -795,7 +920,7 @@ const Act = {
   },
   async delstop(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/stops/${b.dataset.id}/delete`, {}); toast('ลบจุดส่งแล้ว'); render(); },
   async transfer(b) { if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return; const r = await api('/contacts/transfer', { from_id: +b.dataset.id, to_id: +$('#tr-to').value }); toast(`โอนรายชื่อแล้ว ${r.moved} ราย`); },
-  async copycode(b) { try { await navigator.clipboard.writeText(`รหัสเชิญ LBP Workforce: ${b.dataset.code}\nเปิด ${location.origin}`); toast('คัดลอกแล้ว'); } catch (e) { toast('คัดลอกไม่ได้ กรุณาจดรหัส'); } },
+  async copycode(b) { try { await navigator.clipboard.writeText(`รหัสเชิญ LBP Workforce: ${b.dataset.code}\nเปิด ${location.origin}/?openExternalBrowser=1`); toast('คัดลอกแล้ว'); } catch (e) { toast('คัดลอกไม่ได้ กรุณาจดรหัส'); } },
 };
 
 document.addEventListener('click', async (e) => {
@@ -830,13 +955,15 @@ document.addEventListener('change', async (e) => {
       const lbl = t.closest('label'); if (lbl) lbl.setAttribute('disabled', '');
       const photo = await shrink(t.files[0], 1100, 0.68);
       toast((await api(`/stops/${t.dataset.stopphoto}/done`, { photo })).message); render();
-    } else if (t.id === 'st-driver') { S.stDriver = +t.value; render(); }
+    } else if (t.dataset.signup !== undefined) { t.disabled = true; toast((await api('/signup', { open: t.checked })).message); render(); }
+    else if (t.id === 'st-driver') { S.stDriver = +t.value; render(); }
     else if (t.id === 'st-day') { S.stDay = t.value; render(); }
   } catch (err) { toast(err.message, 1); render(); }
 });
 let searchT = 0;
 document.addEventListener('input', (e) => {
   const t = e.target; clearErr(t);
+  if (t.classList.contains('pin')) { t.value = t.value.replace(/\D/g, ''); if (t.id === 'pin' && t.value.length === 6) pinLogin(); }
   if (t.id && t.id !== 'csearch' && $('#view').contains(t) && t.type !== 'file' && t.tagName !== 'SELECT' && t.id !== 'st-day') DIRTY[t.id] = t.value;
   if (t.id === 'cf-ll' || t.id === 'cf-r') drawPreview();
   if (t.id !== 'csearch') return;
@@ -846,7 +973,7 @@ document.addEventListener('input', (e) => {
 $('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov') dismiss(); });
 $('#sheet').addEventListener('input', (e) => { if (e.target.type !== 'file' && e.target.id !== 'tr-to') TOUCHED = true; });
 addEventListener('beforeunload', (e) => { if (ME && (TOUCHED || Object.keys(DIRTY).length)) e.preventDefault(); });
-addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pccode') return pcLogin(); if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && $('#ov').classList.contains('on')) dismiss(); });
+addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pccode') return pcLogin(); if (e.key === 'Enter' && e.target.id === 'pin') return pinLogin(); if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && $('#ov').classList.contains('on')) dismiss(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !MP && !$('#ov').classList.contains('on')) render(); });
 
 // เน็ตหลุด: บอกให้รู้ พอกลับมาส่ง workload ที่ค้างและโหลดใหม่
@@ -875,5 +1002,8 @@ setInterval(async () => {
   } catch (e) { /* ลองใหม่รอบหน้า */ }
 }, 60000);
 
-boot().then(() => { if (!ME) showLogin(); });
+// ลิงก์ที่เปิดในแชท LINE: ให้ LINE เปิดด้วยเบราว์เซอร์ของเครื่อง เพราะในแชทใช้ Face ID ไม่ได้
+if (/\bLine\//.test(navigator.userAgent) && !new URLSearchParams(location.search).has('openExternalBrowser')) {
+  const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); location.replace(u);
+} else boot().then(() => { if (!ME) showLogin(); });
 }

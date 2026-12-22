@@ -164,3 +164,8 @@ button,a,label,summary,input,select{touch-action:manipulation}h1,h2,h3{text-wrap
 .icb,.stp button,.seg button,.tyseg button,.roles button{transition:background .15s,color .15s,scale .12s}:is(.icb,.stp button):active{scale:.93}
 @media(hover:hover){.btn:hover{filter:brightness(1.1)}.btn:is(.sec,.no):hover{filter:none;background:color-mix(in srgb,currentColor 13%,transparent)}.sheet>.btn.big:hover{filter:none}.lk:hover{background:var(--field);box-shadow:8px 0 0 var(--field),-8px 0 0 var(--field)}.link:hover,summary:hover{text-decoration:underline;text-underline-offset:4px}.icb:hover,.stp button:hover{background:color-mix(in srgb,var(--brand) 18%,var(--card))}.icb.av:hover{background:var(--fill);filter:brightness(1.1)}.seg button:not(.on):hover,.bnav button:hover{color:var(--ink)}:is(.tyseg,.roles) button:hover{border-color:var(--brand)}button.go:hover{filter:brightness(1.06)}}
 article.card div>h2{font-size:17px;line-height:1.4}
+
+/* สมัครและเข้าด้วย PIN */
+.pin{letter-spacing:.35em;font-weight:620!important}.pin::placeholder{letter-spacing:0;font-weight:450}#pinbox .pin{text-align:center;font-size:22px!important;min-height:60px}
+.qr{justify-self:center;width:min(280px,76vw);padding:6px;border-radius:24px;background:#fff;box-shadow:var(--sh)}.qr svg{display:block;width:100%;height:auto}.roles button:disabled{opacity:.45}
+.btn.danger{background:light-dark(#b81f28,#b3262e)}[hidden].stack{display:none!important}.sheet p a{color:var(--brand);font-weight:620}
