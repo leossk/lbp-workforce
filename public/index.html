@@ -17,7 +17,7 @@
 <body>
 <section id="login" class="login" hidden>
   <div class="lg">
-    <img src="logo.webp" alt="LBP Medical &amp; Science" class="lg-logo">
+    <img src="logo.webp" alt="LBP Medical &amp; Science" class="lg-logo" width="132" height="132">
     <h1>LBP Workforce</h1>
     <p class="lg-sub">บริษัท แอลบีพี เมดิคอล แอนด์ ซายน์ จำกัด</p>
     <div id="firstrun" class="card" hidden>
@@ -47,16 +47,18 @@
 </section>
 
 <div class="app" id="app" hidden>
-<aside class="side"><div class="br"><img src="logo.webp" alt="">LBP Workforce</div><nav class="snav" id="snav" aria-label="เมนูหลัก"></nav></aside>
+<a class="skip" href="#view" onclick="event.preventDefault();document.getElementById('view').focus()">ข้ามไปเนื้อหา</a>
+<aside class="side"><div class="br"><img src="logo.webp" alt="" width="36" height="36">LBP Workforce</div><nav class="snav" id="snav" aria-label="เมนูหลัก"></nav></aside>
 <div class="main">
-  <header class="top"><img src="logo.webp" alt="LBP"><b class="t">LBP Workforce</b><div class="who" id="who"></div></header>
+  <header class="top"><img src="logo.webp" alt="LBP" width="36" height="36"><b class="t">LBP Workforce</b><div class="who" id="who"></div></header>
   <div class="acting" id="acting" role="status" hidden></div>
-  <main id="view"></main>
+  <div class="net" id="net" role="status" hidden>ไม่มีอินเทอร์เน็ต ข้อมูลที่เห็นอาจไม่ใช่ล่าสุด</div>
+  <main id="view" tabindex="-1"></main>
 </div>
 <nav class="bnav" id="bnav" aria-label="เมนูหลัก"></nav>
 </div>
 
-<div class="ov" id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="ov" id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shttl" tabindex="-1"></div></div>
 <div class="mapov" id="mapov" role="dialog" aria-modal="true" aria-label="เลือกตำแหน่งบนแผนที่" hidden>
   <div class="mhead"><button class="link" data-act="mapclose">ยกเลิก</button><b id="mapttl"></b><span></span></div>
   <div class="mwrap"><div id="map"></div><div class="mpin" id="mpin" aria-hidden="true"></div><button class="icb mme" id="mme" data-act="mapme" aria-label="ไปที่ตำแหน่งของฉัน"></button></div>

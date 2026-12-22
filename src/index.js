@@ -385,7 +385,7 @@ A.punch = async (ctx) => {
   if (x.reason && x.reason !== 'สุ่มตรวจ') later(ctx, toManagers(env, { title: 'สแกนผิดปกติ', body: `${me.name} สแกน${KIND_TH[x.kind]} ${min2hm(m)} · ${x.reason}`, url: '/#approve' }));
 
   let msg = `บันทึก${KIND_TH[x.kind]} ${min2hm(m)} น.`;
-  if (x.kind === 'in' && m > c.start) msg += ` · มาสาย ${m - c.start} นาที`;
+  if (x.kind === 'in' && m > c.start) msg += ` · มาสาย ${durTH(m - c.start)}`;
   if (x.kind === 'back') {
     const b = await one(env, "SELECT at FROM punches WHERE employee_id = ? AND day = ? AND kind = 'brk'", me.id, day);
     const used = b ? Math.round((now - b.at) / 60e3) : 0;
@@ -836,7 +836,7 @@ A.dashboard = async ({ env }) => {
       const off = !c.workdays.includes(new Date(now + BKK).getUTCDay());
       if (off) { st = 'วันหยุด'; cls = 'c-idle'; } else if (nowMin > c.start) { st = 'ยังไม่ลงเวลา'; cls = 'c-bad'; } else { st = 'รอเข้างาน'; cls = 'c-idle'; }
     }
-    else if (minOf(pin.at) > c.start) { st = `มาสาย ${minOf(pin.at) - c.start} นาที`; cls = 'c-warn'; }
+    else if (minOf(pin.at) > c.start) { st = `มาสาย ${durTH(minOf(pin.at) - c.start)}`; cls = 'c-warn'; }
     else { st = pout ? 'ออกงานแล้ว' : e.role === 'driver' ? 'ปฏิบัติงานนอกสถานที่' : 'ตรงเวลา'; cls = 'c-ok'; }
     return { ...e, in: pin?.at || null, out: pout?.at || null, inZone: pin?.in_zone, status: st, cls };
   });

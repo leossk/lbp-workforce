@@ -25,7 +25,7 @@ const ROLE_VIEWS = { office: ['clock', 'workload', 'quotes', 'leave'], driver: [
 const VIEWS = { clock: ['ลงเวลา', 'clock'], route: ['จุดส่งของ', 'truck'], visits: ['เยี่ยมลูกค้า', 'users'], quotes: ['เสนอราคา', 'file'], workload: ['Workload', 'chart'], leave: ['การลา', 'cal'], dash: ['ภาพรวม', 'home'], approve: ['อนุมัติ', 'check'], reports: ['รายงาน', 'inbox'], staff: ['พนักงาน', 'users'] };
 const ROLE_TH = { office: 'Office', driver: 'พนักงานขับรถ', sales: 'Sales', manager: 'ผู้จัดการ' };
 const KIND_TH = { in: 'เข้างาน', brk: 'พักเที่ยง', back: 'กลับเข้างาน', out: 'ออกงาน' };
-const ORG = { hosp: { n: 'โรงพยาบาล', ic: 'hosp', c: 'c-info', ph: 'เช่น โรงพยาบาลประจำจังหวัด, รพ.ชุมชน, รพ.สต.', dp: ['ห้องปฏิบัติการ (Lab)', 'เภสัชกรรม', 'พัสดุ', 'กลุ่มการพยาบาล', 'ผู้อำนวยการ'] }, sao: { n: 'อบต.', ic: 'gov', c: 'c-ok', ph: 'เช่น อบต.หนองบัว', dp: ['สำนักปลัด', 'กองคลัง (งานพัสดุ)', 'กองสาธารณสุขและสิ่งแวดล้อม', 'กองการศึกษา (ศูนย์พัฒนาเด็กเล็ก)', 'นายก อบต.'] }, muni: { n: 'เทศบาล', ic: 'city', c: 'c-warn', ph: 'เช่น เทศบาลตำบลบ้านใหม่, เทศบาลเมือง', dp: ['กองสาธารณสุขและสิ่งแวดล้อม', 'กองคลัง (งานพัสดุ)', 'สำนักปลัดเทศบาล', 'กองการศึกษา', 'นายกเทศมนตรี'] } };
+const ORG = { hosp: { n: 'โรงพยาบาล', ic: 'hosp', c: 'c-info', ph: 'เช่น รพ.ชุมชน, รพ.สต.', dp: ['ห้องปฏิบัติการ (Lab)', 'เภสัชกรรม', 'พัสดุ', 'กลุ่มการพยาบาล', 'ผู้อำนวยการ'] }, sao: { n: 'อบต.', ic: 'gov', c: 'c-ok', ph: 'เช่น อบต.หนองบัว', dp: ['สำนักปลัด', 'กองคลัง (งานพัสดุ)', 'กองสาธารณสุขและสิ่งแวดล้อม', 'กองการศึกษา (ศูนย์พัฒนาเด็กเล็ก)', 'นายก อบต.'] }, muni: { n: 'เทศบาล', ic: 'city', c: 'c-warn', ph: 'เช่น เทศบาลเมือง', dp: ['กองสาธารณสุขและสิ่งแวดล้อม', 'กองคลัง (งานพัสดุ)', 'สำนักปลัดเทศบาล', 'กองการศึกษา', 'นายกเทศมนตรี'] } };
 const WL = [['do', 'ออกใบส่งของ', 'รายการ'], ['inv', 'ออกใบกำกับภาษี / ใบแจ้งหนี้', 'รายการ'], ['po', 'ออกใบจัดซื้อ', 'รายการ'], ['acc', 'รายงานบัญชี', 'รายการ'], ['bid', 'Bidding / ยื่นประมูล', 'งาน'], ['bank', 'ธุรกรรมทางธนาคาร', 'ครั้ง'], ['field', 'ติดต่องานนอกสถานที่', 'ครั้ง'], ['cheque', 'เก็บเช็ค / ประสานงานลูกค้า', 'ครั้ง'], ['debt', 'ติดตามทวงถามหนี้', 'ครั้ง']];
 const LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ลาพักร้อน'];
 
@@ -37,19 +37,25 @@ const S = {}; // cache ของ view ปัจจุบัน
 let ACT = null; try { ACT = sessionStorage.getItem('act'); } catch (e) { /* ignore */ }
 function setAct(v) { ACT = v; try { if (v) sessionStorage.setItem('act', v); else sessionStorage.removeItem('act'); } catch (e) { /* ignore */ } CACHE = {}; ME_P = null; for (const k in DIRTY) delete DIRTY[k]; }
 async function api(path, body, method) {
-  const r = await fetch('/api' + path, {
+  let r;
+  try { r = await fetch('/api' + path, {
     method: method || (body !== undefined ? 'POST' : 'GET'),
     headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(ACT && !path.startsWith('/test') ? { 'x-act-as': ACT } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
-  });
+  }); } catch (e) { throw new Error('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); }
   if (body !== undefined) { ME_P = null; }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && !path.startsWith('/auth') && !path.startsWith('/punch')) { const was = !!ME; if ($('#login').hidden) showLogin(); if (was) $('#lgmsg').textContent = 'หมดเวลาใช้งานแล้ว กรุณาเข้าสู่ระบบอีกครั้ง'; throw new Error(j.error || 'กรุณาเข้าสู่ระบบ'); }
   if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด (' + r.status + ')');
   return j;
 }
-function toast(m) { const t = $('#toast'); t.textContent = m; delete t.dataset.seen; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); }
+function toast(m, bad) {
+  const t = $('#toast');
+  t.innerHTML = (bad ? ic('alert', 20) : '') + `<span>${esc(m)}</span>`; delete t.dataset.seen;
+  t.classList.toggle('bad', !!bad); t.classList.add('on');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), bad ? 5500 : 3200);
+}
 const waErr = (e) => (e && e.name === 'NotAllowedError' ? 'ยกเลิกการยืนยันตัวตน หรือหมดเวลา' : e && e.name === 'InvalidStateError' ? 'เครื่องนี้ลงทะเบียนไว้แล้ว' : (e && e.message) || 'เกิดข้อผิดพลาด');
 function getPos() {
   return new Promise((res) => {
@@ -144,6 +150,7 @@ function drawNav() {
   $('#who').innerHTML = bellBtn() + `<button class="icb av" data-act="me" aria-label="บัญชีของ ${esc(ME.name)}">${esc(ME.name[0])}</button>`;
 }
 async function render() {
+  document.title = `${VIEWS[VIEW][0]} | LBP Workforce`;
   const my = ++RT;
   drawNav();
   if (location.hash.slice(1) !== VIEW) history.replaceState(null, '', '#' + VIEW);
@@ -275,8 +282,56 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
 });
 addEventListener('hashchange', () => { const v = location.hash.slice(1); if (ME && v !== VIEW && ROLE_VIEWS[ME.role].includes(v)) { VIEW = v; render(); } });
 
-function openSheet(html) { $('#sheet').innerHTML = html; if (!$('#ov').classList.contains('on')) $('#sheet').scrollTop = 0; $('#ov').classList.add('on'); }
-function closeSheet() { $('#ov').classList.remove('on'); PV = null; }
+// แผ่นเลื่อน: ย้ายโฟกัสเข้าไป กันแป้นพิมพ์หลุดไปหน้าหลัง และคืนโฟกัสเมื่อปิด
+let OPENER = null, TOUCHED = false, ARMED = 0;
+function openSheet(html) {
+  const sh = $('#sheet'), was = $('#ov').classList.contains('on'), keep = was && sh.contains(document.activeElement) && document.activeElement.dataset.v;
+  if (!was) OPENER = document.activeElement;
+  TOUCHED = false;
+  sh.innerHTML = html;
+  if (!was) sh.scrollTop = 0;
+  $('#ov').classList.add('on'); $('#app').inert = true;
+  const h = sh.querySelector('h2');
+  if (h) { h.id = 'shttl'; h.tabIndex = -1; }
+  ((keep && sh.querySelector(`[data-v="${keep}"]`)) || h || sh).focus({ preventScroll: true });
+}
+function closeSheet() {
+  const was = $('#ov').classList.contains('on'), act = OPENER?.dataset?.act;
+  $('#ov').classList.remove('on'); $('#app').inert = false; PV = null; TOUCHED = false;
+  if (was) (OPENER?.isConnected ? OPENER : act && document.querySelector(`#app [data-act="${act}"]`))?.focus({ preventScroll: true });
+  OPENER = null;
+}
+// ปิดโดยผู้ใช้: ถ้าพิมพ์ค้างไว้ ให้แตะซ้ำก่อนทิ้ง
+function dismiss() {
+  if (PV && PV.step >= 2.5) return;
+  if (TOUCHED && !PV && Date.now() - ARMED > 4000) { ARMED = Date.now(); toast('ข้อมูลยังไม่ได้บันทึก แตะอีกครั้งเพื่อทิ้ง', 1); return; }
+  if (ARMED) $('#toast').classList.remove('on');
+  ARMED = 0; closeSheet();
+}
+// ตรวจช่องที่ต้องกรอก บอกตรงช่องที่ผิดแล้วพาไปที่ช่องแรก
+const NEED = {
+  'sv-visit': [['v-org', 'กรอกชื่อหน่วยงาน'], ['v-fn', 'กรอกชื่อผู้ติดต่อ'], ['v-ph', 'กรอกเบอร์โทร']],
+  'sv-quote': [['q-items', 'กรอกรายการสินค้าและจำนวน']],
+  'sv-emp': [['e-name', 'กรอกชื่อ–นามสกุล']], addstop: [['s-name', 'กรอกชื่อลูกค้าหรือสถานที่']],
+  'sv-leave': [['l-from', 'เลือกวันที่'], ['l-to', 'เลือกวันที่']],
+  qsend: (b) => [['qn-' + b.dataset.id, 'กรอกเลขที่ใบเสนอราคา']],
+};
+function fieldErr(i, msg) {
+  i.setAttribute('aria-invalid', 'true');
+  let e = i.parentNode.querySelector('.er');
+  if (!e) { e = document.createElement('small'); e.className = 'er'; i.after(e); }
+  e.textContent = msg;
+}
+function clearErr(i) { if (i.getAttribute?.('aria-invalid')) { i.removeAttribute('aria-invalid'); i.parentNode.querySelector('.er')?.remove(); } }
+function valid(b) {
+  const n = NEED[b.dataset.act], bad = [];
+  if (!n) return true;
+  for (const [id, msg] of typeof n === 'function' ? n(b) : n) { const i = document.getElementById(id); if (i) { clearErr(i); if (!i.value.trim()) { fieldErr(i, msg); bad.push(i); } } }
+  const f = $('#l-from'), t = $('#l-to');
+  if (b.dataset.act === 'sv-leave' && !bad.length && t.value < f.value) { fieldErr(t, 'ต้องไม่ก่อนวันเริ่มลา'); bad.push(t); }
+  bad[0]?.focus();
+  return !bad.length;
+}
 
 const V = {};
 
@@ -346,7 +401,7 @@ async function startPunch(kind) {
   const my = { kind, step: 0 }; PV = my; drawVerify();
   const pos = await getPos();
   if (PV !== my) return;
-  try { Object.assign(my, await api('/punch/options', { kind, ...pos })); } catch (e) { if (PV === my) closeSheet(); toast(e.message); render(); return; }
+  try { Object.assign(my, await api('/punch/options', { kind, ...pos })); } catch (e) { if (PV === my) closeSheet(); toast(e.message, 1); render(); return; }
   if (PV !== my) return;
   if (!my.options) { if (my.selfie) { my.step = 2; drawVerify(); } else await finishPunch(); return; }
   verifyPasskey(true); // เรียก Face ID ต่อทันที ไม่ต้องแตะซ้ำ ถ้าเครื่องไม่ยอมจะแสดงปุ่มแทน
@@ -366,7 +421,7 @@ async function finishPunch() {
     const r = await api('/punch', { challengeId: PV.challengeId, response: PV.response, photo: PV.photo || null });
     PV.step = 3; drawVerify();
     setTimeout(() => { closeSheet(); toast(r.message); render(); }, 700);
-  } catch (e) { closeSheet(); toast(e.message); render(); }
+  } catch (e) { closeSheet(); toast(e.message, 1); render(); }
 }
 
 // ---------- map ----------
@@ -403,13 +458,13 @@ async function openMap(id, title) {
   let p = parseLL($('#' + id).value), z = 18;
   if (!p) { const c = await api('/settings'); p = [c.lat, c.lng]; z = 13; }
   $('#mapttl').textContent = title; $('#mpin').innerHTML = ic('mark', 46); $('#mme').innerHTML = ic('aim', 22);
-  $('#mapov').hidden = false;
+  $('#mapov').hidden = false; $('#ov').inert = $('#app').inert = true; $('#mapov .link').focus();
   const m = L.map('map', { zoomControl: false }).setView(p, z); m.attributionControl.setPrefix(false); tiles(L, m);
   const c = id === 'cf-ll' && radiusOf() ? L.circle(p, { radius: radiusOf(), ...zoneStyle }).addTo(m) : null;
   m.on('move', () => c && c.setLatLng(m.getCenter()));
   MP = { m, id };
 }
-function closeMap() { if (MP) { MP.m.remove(); MP = null; } $('#mapov').hidden = true; }
+function closeMap() { if (MP) { MP.m.remove(); MP = null; } $('#mapov').hidden = true; $('#ov').inert = false; $('#app').inert = $('#ov').classList.contains('on'); }
 
 // ---------- driver ----------
 const durS = (m) => (m < 60 ? m + ' นาที' : `${Math.floor(m / 60)}:${pad(m % 60)} ชม.`);
@@ -450,7 +505,7 @@ V.visits = async () => {
   ${segs('data-cf', CF, [['all', 'ทั้งหมด'], ...Object.entries(ORG).map(([k, o]) => [k, `${o.n} ${ct.counts[k] || 0}`])])}<section class="card"><ul class="rows" id="clist">${ctList(ct.contacts)}</ul></section>`;
   return `${top}<div class="cols2">
   ${card(`เช็คอินแล้ว ${v.length} ราย`, v.length ? `<ul class="rows">${v.map((x) => `<li><time>${hmOf(x.at)}</time><div class="m"><b>${esc(x.org)}</b><small>${esc(x.person)}${x.topic ? ', ' + esc(x.topic) : ''}</small></div><span class="chip ${x.result === 'ไม่สนใจ' ? '' : x.result === 'ขอใบเสนอราคา' ? 'c-info' : 'c-ok'}">${esc(x.result)}</span></li>`).join('')}</ul>` : empty('ยังไม่มีการเช็คอินวันนี้', 'แตะ เช็คอินที่ลูกค้า เมื่อถึงหน่วยงาน'))}
-  ${card('รายงานประจำวัน', `<p>${Object.entries(ORG).map(([k, o]) => `${o.n} ${vc(k)}`).join('  ')}</p><label class="f">เพิ่มเติม หรือแผนพรุ่งนี้<textarea id="dr-note" placeholder="เช่น นัดสาธิตสินค้าพรุ่งนี้ 10:00"></textarea></label><button class="btn sec" data-act="report">${reportAt ? 'ส่งรายงานอีกครั้ง' : 'ส่งรายงาน'}</button>`, reportAt ? `<span class="chip c-ok">ส่งแล้ว ${hmOf(reportAt)}</span>` : '<small>ส่งเอง 17:00</small>')}</div>`;
+  ${card('รายงานประจำวัน', `${strip(Object.entries(ORG).map(([k, o]) => [vc(k), o.n]))}<label class="f">เพิ่มเติม หรือแผนพรุ่งนี้<textarea id="dr-note" placeholder="เช่น นัดสาธิตสินค้าพรุ่งนี้ 10:00"></textarea></label><button class="btn sec" data-act="report">${reportAt ? 'ส่งรายงานอีกครั้ง' : 'ส่งรายงาน'}</button>`, reportAt ? `<span class="chip c-ok">ส่งแล้ว ${hmOf(reportAt)}</span>` : '<small>ส่งเอง 17:00</small>')}</div>`;
 };
 function drawVisit() {
   const vt = VD.ty, o = ORG[vt];
@@ -460,7 +515,7 @@ function drawVisit() {
   <datalist id="orgs">${[...new Set((S.contacts?.contacts || []).filter((c) => c.org_type === vt).map((c) => c.org))].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
   <datalist id="depts">${o.dp.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
   <div class="f2"><label class="f">ชื่อ<input id="v-fn" value="${esc(VD.fn)}" autocomplete="off"></label><label class="f">นามสกุล<input id="v-ln" value="${esc(VD.ln)}" autocomplete="off"></label></div>
-  <div class="f2"><label class="f">เบอร์โทร<input id="v-ph" type="tel" inputmode="tel" value="${esc(VD.ph)}" placeholder="08x-xxx-xxxx"></label><label class="f">แผนก<input id="v-dept" list="depts" value="${esc(VD.dept)}" placeholder="${esc(o.dp[0])}"></label></div>
+  <div class="f2"><label class="f">เบอร์โทร<input id="v-ph" type="tel" inputmode="tel" value="${esc(VD.ph)}" placeholder="08x-xxx-xxxx"></label><label class="f">แผนก<input id="v-dept" list="depts" value="${esc(VD.dept)}" placeholder="เช่น ${esc([...o.dp].sort((a, b) => a.length - b.length)[0])}" autocomplete="off"></label></div>
   <label class="f">สินค้า / เรื่องที่เสนอ<input id="v-topic" value="${esc(VD.topic)}"></label>
   <label class="f">ผลการเข้าพบ<select id="v-res">${['สนใจ', 'ขอใบเสนอราคา', 'นัดครั้งถัดไป', 'ไม่สนใจ'].map((x) => `<option ${VD.res === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
   <small>ถ้าเลือก ขอใบเสนอราคา ระบบส่งคำขอให้ Office ทันที</small>
@@ -480,7 +535,7 @@ function qCard(q, slaMs) {
   if (ME.role === 'sales' && q.status === 2) act = `<button class="btn ok" data-act="qconf" data-id="${q.id}">ยืนยันว่าได้รับแล้ว</button>`;
   return `<article class="card"><div class="ch"><b>${now}</b><span class="chip ${cls}" data-since="${q.requested_at}" data-end="${end}"></span></div>
   <div class="trk ${q.status === 3 ? 'e' : ''}" role="img" aria-label="ขั้นที่ ${q.status + 1} จาก 4">${[0, 1, 2, 3].map((i) => `<i class="${i <= q.status ? 'on' : ''}"></i>`).join('')}</div>
-  <div><h3>${esc(q.customer)}</h3><p>${esc(q.items)}</p><small>ต้องการ${esc(q.need || '-')} เลขที่ ${esc(q.code)}${q.quote_no ? ' / ' + esc(q.quote_no) : ''}</small></div>${act}
+  <div><h2>${esc(q.customer)}</h2><p>${esc(q.items)}</p><small>ต้องการ${esc(q.need || '-')} เลขที่ ${esc(q.code)}${q.quote_no ? ' / ' + esc(q.quote_no) : ''}</small></div>${act}
   <details><summary>ประวัติ</summary><ul class="log">${log.map((x) => `<li><span>${x[0]} ${esc(x[1] || '')}</span><time>${whenOf(x[2])}</time></li>`).join('')}</ul></details></article>`;
 }
 V.quotes = async () => {
@@ -606,7 +661,7 @@ const confirmTap = (b, label) => { if (b.dataset.armed) return true; b.dataset.a
 const Act = {
   login: doLogin, register: doRegister, firstrun: doFirstRun,
   async logout() { setAct(null); for (const k in DIRTY) delete DIRTY[k]; await api('/auth/logout', {}).catch(() => {}); showLogin(); },
-  close: closeSheet,
+  close: dismiss,
   punch(b) {
     const e = M.config.end;
     if (b.dataset.k === 'out' && !b.dataset.sure && minOf(Date.now()) < e) return openSheet(`${shHead('ออกงานก่อนเวลา?')}<p>ตอนนี้ ${hmOf(Date.now())} น. เวลาเลิกงานคือ ${min2hm(e)} น. สแกนออกแล้ววันนี้จะสแกนเข้าอีกไม่ได้</p><div class="acts"><button class="btn sec" data-act="close">ยังไม่ออก</button><button class="btn no" style="flex:1" data-act="punch" data-k="out" data-sure="1">ออกงานเลย</button></div>`);
@@ -619,7 +674,7 @@ const Act = {
     try {
       const { challengeId, options } = await api('/auth/link-options', {});
       r = await api('/auth/link-code', { challengeId, response: await WA.startAuthentication({ optionsJSON: options }) });
-    } catch (e) { toast(waErr(e)); return; }
+    } catch (e) { toast(waErr(e), 1); return; }
     openSheet(`${shHead('รหัสเข้าใช้บนคอมพิวเตอร์')}<div class="code">${esc(r.code)}</div>
     <ol class="stops"><li><span class="k">1</span><span>บนคอม เปิด <b>${esc(location.host)}</b></span></li><li><span class="k">2</span><span>ที่หัวข้อ <b>ใช้คอมพิวเตอร์</b> พิมพ์รหัสนี้</span></li></ol>
     <p class="note w">ใช้ได้ครั้งเดียวภายใน 5 นาที อย่าส่งรหัสให้ใคร คนที่ได้รหัสจะเข้าบัญชีคุณได้</p>`);
@@ -632,7 +687,7 @@ const Act = {
   mapclose: closeMap,
   async mapme(b) {
     b.disabled = true; const p = await getPos(); b.disabled = false;
-    if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่');
+    if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่', 1);
     MP?.m.setView([p.lat, p.lng], 18);
   },
   mapok() {
@@ -649,7 +704,7 @@ const Act = {
   emp: (b) => showEmp(+b.dataset.id),
   async here(b) {
     b.disabled = true; const p = await getPos(); b.disabled = false;
-    if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่');
+    if (p.lat === undefined) return toast('หาตำแหน่งไม่ได้ เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์แล้วลองใหม่', 1);
     const i = $('#cf-ll'); i.value = DIRTY['cf-ll'] = `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`; drawPreview();
     toast(p.acc > 60 ? `ตำแหน่งคลาดเคลื่อน ${p.acc} เมตร ลองอีกครั้งนอกอาคาร` : 'ใส่ตำแหน่งแล้ว อย่าลืมแตะบันทึก');
   },
@@ -669,10 +724,9 @@ const Act = {
   async devreq() { const r = await api('/device-requests', {}); closeSheet(); toast(r.message); render(); },
   async arr(b) { b.disabled = true; const pos = await getPos(); toast((await api(`/stops/${b.dataset.id}/arrive`, pos)).message); render(); },
   visit() { VD = { ty: VD.ty || 'hosp', res: 'สนใจ' }; drawVisit(); },
-  vty(b) { readVisit(); VD.ty = b.dataset.v; drawVisit(); },
+  vty(b) { const t = TOUCHED; readVisit(); VD.ty = b.dataset.v; drawVisit(); TOUCHED = t; },
   async 'sv-visit'(b) {
     readVisit();
-    if (!VD.org || !VD.fn || !VD.ph) return toast('กรอกหน่วยงาน ชื่อ และเบอร์โทรให้ครบ');
     b.disabled = true; const pos = await getPos();
     try { const r = await api('/visits', { org_type: VD.ty, org: VD.org, first_name: VD.fn, last_name: VD.ln, phone: VD.ph, dept: VD.dept, topic: VD.topic, result: VD.res, ...pos }); closeSheet(); toast(r.message); render(); } finally { b.disabled = false; }
   },
@@ -694,7 +748,7 @@ const Act = {
     const k = b.dataset.k; WLC[k] = Math.max(0, (WLC[k] || 0) + +b.dataset.d);
     const n = $('#wl-' + k); n.textContent = WLC[k]; n.classList.toggle('z', !WLC[k]); n.previousElementSibling.classList.toggle('z', !WLC[k]); $('#wltot').textContent = WL.reduce((a, x) => a + (WLC[x[0]] || 0), 0);
     WLN++; wlWait = true; clearTimeout(wlTimer); const seq = WLN;
-    wlTimer = setTimeout(() => api('/workload', { counts: WLC }).then(() => { if (seq === WLN) wlWait = false; }).catch((e) => toast(e.message)), 600);
+    wlTimer = setTimeout(() => api('/workload', { counts: WLC }).then(() => { if (seq === WLN) wlWait = false; }).catch((e) => toast(e.message, 1)), 600);
   },
   async wlsend() { clearTimeout(wlTimer); toast((await api('/workload/send', { counts: WLC })).message); wlWait = false; render(); },
   newleave: drawLeave,
@@ -707,13 +761,13 @@ const Act = {
     } finally { b.disabled = false; }
   },
   async otok(b) { await api(`/ot/${b.dataset.id}/decide`, { status: 'approved' }); toast('อนุมัติ OT แล้ว'); render(); },
-  async otno(b) { await api(`/ot/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติ OT'); render(); },
+  async otno(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/ot/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติ OT'); render(); },
   async auok(b) { await api(`/audits/${b.dataset.id}/decide`, { status: 'ok' }); toast('ยืนยันว่าเป็นตัวพนักงานจริง'); render(); },
-  async aubad(b) { await api(`/audits/${b.dataset.id}/decide`, { status: 'bad' }); toast('บันทึกความผิดปกติแล้ว'); render(); },
+  async aubad(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/audits/${b.dataset.id}/decide`, { status: 'bad' }); toast('บันทึกความผิดปกติแล้ว'); render(); },
   async lvok(b) { await api(`/leaves/${b.dataset.id}/decide`, { status: 'approved' }); toast('อนุมัติใบลาแล้ว'); render(); },
-  async lvno(b) { await api(`/leaves/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติใบลา'); render(); },
+  async lvno(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/leaves/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติใบลา'); render(); },
   async dvok(b) { const r = await api(`/device-requests/${b.dataset.id}/decide`, { status: 'approved' }); render(); showCode('พนักงาน', r.code); },
-  async dvno(b) { await api(`/device-requests/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติการเปลี่ยนเครื่อง'); render(); },
+  async dvno(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/device-requests/${b.dataset.id}/decide`, { status: 'rejected' }); toast('ไม่อนุมัติการเปลี่ยนเครื่อง'); render(); },
   newemp() {
     openSheet(`${shHead('เพิ่มพนักงาน')}
     <label class="f">ชื่อ–นามสกุล<input id="e-name"></label>
@@ -739,7 +793,7 @@ const Act = {
     await api('/stops', { driver_id: S.stDriver, day: S.stDay, name: $('#s-name').value, doc_no: $('#s-doc').value, plan_time: $('#s-plan').value, return_min: +$('#s-ret').value, lat: isFinite(ll[0]) ? ll[0] : null, lng: isFinite(ll[1]) ? ll[1] : null });
     closeSheet(); toast('เพิ่มจุดส่งแล้ว'); render();
   },
-  async delstop(b) { await api(`/stops/${b.dataset.id}/delete`, {}); toast('ลบจุดส่งแล้ว'); render(); },
+  async delstop(b) { if (!confirmTap(b, 'แตะซ้ำยืนยัน')) return; await api(`/stops/${b.dataset.id}/delete`, {}); toast('ลบจุดส่งแล้ว'); render(); },
   async transfer(b) { if (!confirmTap(b, 'แตะอีกครั้งเพื่อยืนยัน')) return; const r = await api('/contacts/transfer', { from_id: +b.dataset.id, to_id: +$('#tr-to').value }); toast(`โอนรายชื่อแล้ว ${r.moved} ราย`); },
   async copycode(b) { try { await navigator.clipboard.writeText(`รหัสเชิญ LBP Workforce: ${b.dataset.code}\nเปิด ${location.origin}`); toast('คัดลอกแล้ว'); } catch (e) { toast('คัดลอกไม่ได้ กรุณาจดรหัส'); } },
 };
@@ -763,7 +817,10 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.st) { ST = b.dataset.st; render(); return; }
   const f = Act[b.dataset.act];
   if (!f) return;
-  try { await f(b); } catch (err) { toast(err.message || 'เกิดข้อผิดพลาด'); if (b.isConnected) b.disabled = false; }
+  if (b.getAttribute('aria-busy') || !valid(b)) return; // กันแตะซ้ำระหว่างกำลังบันทึก
+  const own = !/^(wl|punch|vpk|close|vty)$/.test(b.dataset.act), h = own ? setTimeout(() => b.classList.add('load'), 180) : 0;
+  if (own) b.setAttribute('aria-busy', 'true');
+  try { await f(b); } catch (err) { toast(err.message || 'เกิดข้อผิดพลาด', 1); b.disabled = false; } finally { clearTimeout(h); b.classList.remove('load'); b.removeAttribute('aria-busy'); }
 });
 document.addEventListener('change', async (e) => {
   const t = e.target;
@@ -775,20 +832,33 @@ document.addEventListener('change', async (e) => {
       toast((await api(`/stops/${t.dataset.stopphoto}/done`, { photo })).message); render();
     } else if (t.id === 'st-driver') { S.stDriver = +t.value; render(); }
     else if (t.id === 'st-day') { S.stDay = t.value; render(); }
-  } catch (err) { toast(err.message); render(); }
+  } catch (err) { toast(err.message, 1); render(); }
 });
 let searchT = 0;
 document.addEventListener('input', (e) => {
-  const t = e.target;
+  const t = e.target; clearErr(t);
   if (t.id && t.id !== 'csearch' && $('#view').contains(t) && t.type !== 'file' && t.tagName !== 'SELECT' && t.id !== 'st-day') DIRTY[t.id] = t.value;
   if (t.id === 'cf-ll' || t.id === 'cf-r') drawPreview();
   if (t.id !== 'csearch') return;
   CQ = e.target.value; clearTimeout(searchT);
   searchT = setTimeout(async () => { const r = await loadContacts().catch(() => null); if (r && $('#clist')) $('#clist').innerHTML = ctList(r.contacts); }, 300);
 });
-$('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov' && !(PV && PV.step >= 2.5)) closeSheet(); });
-addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pccode') return pcLogin(); if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && !(PV && PV.step >= 2.5)) closeSheet(); });
+$('#ov').addEventListener('click', (e) => { if (e.target.id === 'ov') dismiss(); });
+$('#sheet').addEventListener('input', (e) => { if (e.target.type !== 'file' && e.target.id !== 'tr-to') TOUCHED = true; });
+addEventListener('beforeunload', (e) => { if (ME && (TOUCHED || Object.keys(DIRTY).length)) e.preventDefault(); });
+addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pccode') return pcLogin(); if (e.key === 'Escape' && MP) return closeMap(); if (e.key === 'Escape' && $('#ov').classList.contains('on')) dismiss(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && VIEW && !MP && !$('#ov').classList.contains('on')) render(); });
+
+// เน็ตหลุด: บอกให้รู้ พอกลับมาส่ง workload ที่ค้างและโหลดใหม่
+function net() { $('#net').hidden = navigator.onLine; }
+addEventListener('offline', net);
+addEventListener('online', async () => {
+  net();
+  if (!ME) return;
+  if (wlWait && WLC) { const seq = WLN; try { await api('/workload', { counts: WLC }); if (seq === WLN) wlWait = false; } catch (e) { return; } }
+  if (!MP && !$('#ov').classList.contains('on')) render();
+});
+net();
 
 // เปิดแอปค้างไว้: ตรวจแจ้งเตือนใหม่ทุก 1 นาที เผื่อไม่ได้เปิด push
 setInterval(async () => {
