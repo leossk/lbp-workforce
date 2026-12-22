@@ -83,8 +83,9 @@ function showLogin() {
 }
 async function doFirstRun() {
   $('#lgmsg').textContent = '';
-  const name = $('#fr-name').value.trim(), code = $('#fr-code').value;
-  if (!name || !code) { $('#lgmsg').textContent = 'กรอกชื่อและรหัสตั้งค่า'; return; }
+  const name = $('#fr-name').value.trim(), code = $('#fr-code').value.trim();
+  if (!name) { $('#lgmsg').textContent = 'กรอกชื่อผู้จัดการ'; return; }
+  if (!code) { $('#lgmsg').textContent = 'กรอกรหัสตั้งค่า (SETUP_CODE) ที่ตั้งไว้ใน Cloudflare'; $('#fr-code').focus(); return; }
   try {
     const r = await api('/setup', { name, code });
     $('#invite').value = r.code; $('#firstrun').hidden = true; $('#normal').hidden = false;

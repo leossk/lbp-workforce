@@ -25,7 +25,7 @@
     <div id="firstrun" class="lg-sec" hidden>
       <p class="calc">ยินดีต้อนรับ — ระบบยังไม่มีผู้ใช้ ตั้งค่าผู้จัดการคนแรกและลงทะเบียน Face ID / ลายนิ้วมือของเครื่องนี้</p>
       <label class="f">ชื่อ–นามสกุลผู้จัดการ<input id="fr-name" autocomplete="name"></label>
-      <label class="f">รหัสตั้งค่า (SETUP_CODE ที่ตั้งไว้ตอน deploy)<input id="fr-code" type="password" autocomplete="off"></label>
+      <label class="f">รหัสตั้งค่า (SETUP_CODE ที่ตั้งไว้ใน Cloudflare → Settings → Variables and Secrets)<input id="fr-code" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="พิมพ์รหัสที่ตั้งไว้"></label>
       <button class="btn lg-btn" data-act="firstrun">ตั้งค่าและลงทะเบียนเครื่องนี้</button>
     </div>
     <div id="normal" class="lg-sec">
